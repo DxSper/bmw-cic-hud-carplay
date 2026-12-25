@@ -40,8 +40,20 @@ drawing commands over MOST to function block `0x82`. `src/plugin/hud_view.h` the
 
 A picture is about 4 to 13 KB. At 7 KB/s (measured by others on an NBT car, not on a CIC) that is 0.6 to 2 s per
 picture: a slow, simplified view, not video. The plugin sends at about half that speed. In the F30
-a new picture came every 2 to 5 seconds, without a refusal in the log (10 commands at a time; now 20, not timed in a car yet).
+a new picture came every 2 to 5 seconds (10 commands at a time; now 20, not timed in a car yet). **The log shows no answer at all
+from the cluster, neither good nor bad**, so "nothing was refused" says nothing about the areas that stayed dark.
 Area 1, the frame around BMW's navigation areas there, showed neither dots nor the picture. The other areas are still to be tried.
+
+### Next: other places in the head-up display (mode 8, not tried in a car)
+
+The cluster's areas are made by the CIC itself: BMW's navigation asks for each one (`200`: kind and name) and puts it into a
+numbered place of a frame (`22B`). Pedro98XX's patch for the E60 has these commands. Mode 8 asks for a drawing area of its own and
+puts it into places 1 to 16, about 5 seconds each, with the place's number and a dot every 40 units. If the cluster does not
+answer, BMW's arrow area is moved instead and then put into place 4, the arrow's on an E60 (assumed for the F30). It is meant to show
+whether any place is larger than the arrow's. Expected to last until the cluster sleeps at most.
+
+The virtual HUD here takes the same commands, but it is a model from measurements, not the cluster's firmware: sizes of places other
+than the arrow's are unknown, so it only counts what is drawn there.
 
 ## Try it on a PC
 
@@ -61,7 +73,7 @@ the phone, a cluster that refuses.
 
 | Field | Meaning | Default |
 |---|---|---|
-| mode | 1 colour test card, 2 whole picture, 3 map, 4 next-turn card, 5 these and 7 in turn, 6 looks once at BMW's navigation areas (dots every 40 units, red at multiples of 200, and the area's number), then as 7, 7 close-up around the own position | 1 |
+| mode | 1 colour test card, 2 whole picture, 3 map, 4 next-turn card, 5 these and 7 in turn, 6 looks once at BMW's navigation areas (dots every 40 units, red at multiples of 200, and the area's number), then as 7, 7 close-up around the own position, 8 tries the places 1 to 16 once, then as 7 | 1 |
 | white, red | the terminal's colour numbers, 0 to 19 | 7 8 |
 | most | rectangles per picture, 16 to 400 | 120 |
 
@@ -73,6 +85,7 @@ Tested in one car only: at your own risk, parked, and only if you know how to re
 
 - Do other cars show the same colours and the same 76 lines?
 - How many polygons does one area take, and how fast is the bus on a CIC?
+- F30 with a 126 x 126 arrow area: what does mode 8 show (video)?
 - Is there a larger drawing area, or a way to send bitmaps?
 - How does the cluster feed the HUD its picture on an F30?
 - MOST traces of function block `0x82`, code review, testers with CIC and a factory HUD
@@ -83,4 +96,4 @@ Please post no BMW firmware, VINs or MFi files.
 ## Credits
 
 Based on [FullBashes/bmw-cic-mmi](https://github.com/FullBashes/bmw-cic-mmi), whose turn arrows (`hud_arrow.h`) already
-use this channel; also on published findings by Pedro98XX and JayJay3071. GPL-3.0, as the rest of `cpl/`.
+use this channel; also on published findings by Pedro98XX (commands that make and place areas) and JayJay3071. GPL-3.0, as the rest of `cpl/`.

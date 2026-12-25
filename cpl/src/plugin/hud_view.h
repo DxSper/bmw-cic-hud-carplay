@@ -130,6 +130,27 @@ static int hv_twice(HudQueue* q, const HvWork* k, HvInk ink, unsigned area, int*
     }
     return 0;
 }
+/* ---- mode 8: where in the head-up display can a drawing area be put? ----
+ * BMW's navigation makes its areas itself (200: a number to answer to, kind, name) and puts each into a place of the frame
+ * (22B); command formats from Pedro98XX's patch 12 for the E60 (GPL-3.0). A place's position and size are the cluster's. */
+enum { HVP_HANDLE = 0x7c, HVP_PLACES = 16, HVP_ARROW = 4 /* the arrow's place on an E60; taken for an F30, too */ };
+static void hvp_make(HudQueue* q) {
+    HudCmd* c = hud_cmd(q, 0x200, 2); if (c) c->b[0] = HVP_HANDLE;
+    hud_u8(c, 4); hud_u8(c, 0); hud_u8(c, 1); for (const char* s = "CplView"; ; ++s) { hud_u8(c, *s); if (!*s) break; }
+}
+static void hvp_put(HudQueue* q, unsigned frame, unsigned area, int place) {
+    HudCmd* c = hud_cmd(q, 0x22b, frame); hud_u16(c, (int)area); hud_u8(c, 1); hud_u16(c, place);
+}
+/* 8 x 5 dots each 40 units, red at x = 0 and 200, and the place's number. 60 commands at most. */
+static void hvp_card(HudQueue* q, unsigned area, int place) {
+    static HudPicture d; d.n = 0; hud_number(&d, 60, 60, place);
+    hud_clear(q, area); hud_u8(hud_cmd(q, 0x21b, area), 7);
+    for (int i = 0; i < d.n; ++i) hv_box(q, area, 200 + i, d.p[i].xy[0], d.p[i].xy[1], d.p[i].xy[4], d.p[i].xy[5]);
+    for (int red = 0; red < 2; ++red) {
+        if (red) hud_u8(hud_cmd(q, 0x21b, area), 8);
+        for (int i = 0; i < 40; ++i) { int x = i % 8 * 40, y = i / 8 * 40; if ((x % 200 == 0) == red) hv_box(q, area, i + 1, x, y, x + 6, y + 6); }
+    }
+}
 /* A test card: the 20 colour numbers as squares, 0 .. 4 in the top row, 15 .. 19 in the bottom one. 43 commands. */
 static void hv_palette(HudQueue* q, unsigned shown, unsigned next) {
     hud_clear(q, next);
