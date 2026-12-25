@@ -13,6 +13,7 @@ arrows.on
 arrows-test.on
 arrows-street.on
 arrows-bar.off
+hudview.on
 lanes-test.on
 charge.txt
 calls-list.on

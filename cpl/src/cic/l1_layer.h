@@ -111,6 +111,10 @@ void l1_surfaces_free(void);
  * left). */
 #define L1_ORDER 0u
 uint32_t l1_fmt(void);
+/* Any thread but the flip and HMI ones: copies each `every`-th line of the picture on show to the same place in to
+ * (L1_STRIDE * L1_H bytes). The lock is taken per line, so a flip never waits for more than one; a flip in between only
+ * mixes two pictures. 0, or -1 when there is no picture of ours on the screen (any more). */
+int l1_peek(unsigned char *to, int every);
 
 /* Plugin (HMI thread): it shows its own list and wants L1 on screen. 0 taken (or 1: blocked or paused,
  * taken later by itself), -1 the unbind failed (the route fails). */

@@ -224,6 +224,14 @@ class Tool:
         raise SystemExit(f'FAILED: {" ".join(cmd)}\n{r.stdout}{r.stderr}')
 
 
+def version_define(b, v):
+    """PACKAGE_VERSION through a header: started from Windows, the old cygwin gcc loses its arguments after a quote in one."""
+    h = b / f'version-{v}.h'
+    h.parent.mkdir(parents=True, exist_ok=True)
+    h.write_text(f'#define PACKAGE_VERSION "{v}"\n')
+    return ['-include', rel(h)]
+
+
 def stub_lib(t, out, soname, names):
     """Link-only shared object exporting `names` (the real library is on the car)."""
     asm = out / (soname + '.s')
@@ -334,7 +342,7 @@ def build_libcicplay(t, b, mbedtls):
                         ['-std=gnu99', '-m4', '-ml', '-D_QNX_SOURCE', '-fPIC', '-O2',
                          '-finline-functions', '-finline-limit=2000', '-Wall', '-Wno-unused-function',
                          '-DLC_ONLY_DECODER', '-DELD_DEC', '-DDISABLE_SBR', '-DHAVE_INTTYPES_H=1', '-DHAVE_STRING_H=1',
-                         '-DNDEBUG', '-DPACKAGE_VERSION="2.11.4"', '-I' + rel(faad / 'include'),
+                         '-DNDEBUG', *version_define(b, '2.11.4'), '-I' + rel(faad / 'include'),
                          '-I' + rel(faad / 'libfaad'), '-I' + rel(SRC / 'cic')],
                         deps=sorted((faad / 'libfaad').glob('*.h')) + [SRC / 'cic/aac_fb.h', SRC / 'cic/aac_spectrum.h'])
     # libopus (decoder and encoder, mono voice) in fixed point: deterministic and byte-for-byte
@@ -350,7 +358,7 @@ def build_libcicplay(t, b, mbedtls):
     objs += compile_all(t, opus_srcs, b / 'obj/opus',
                         ['-std=gnu99', '-m4', '-ml', '-D_QNX_SOURCE', '-fPIC', '-O2', '-Wall', '-DOPUS_BUILD',
                          '-DFIXED_POINT', '-DDISABLE_FLOAT_API', '-DVAR_ARRAYS', '-DHAVE_LRINTF',
-                         '-DPACKAGE_VERSION="1.5.2"', '-DOPUS_SH4_ASM']
+                         *version_define(b, '1.5.2'), '-DOPUS_SH4_ASM']
                         + ['-I' + rel(opus / d) for d in ('', 'include', 'celt', 'silk', 'silk/fixed')])
     objs += compile_all(t, [opus / 'celt/sh4/celt_sh4.S', opus / 'silk/sh4/silk_sh4.S'], b / 'obj/opus',
                         ['-m4', '-ml', '-fPIC'])

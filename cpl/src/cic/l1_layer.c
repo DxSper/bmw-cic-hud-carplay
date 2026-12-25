@@ -1204,6 +1204,21 @@ out:
     return rc;
 }
 
+int l1_peek(unsigned char *to, int every)
+{
+    int y;
+    for (y = 0; y < L1_H; y += every) {
+        int ok;
+        pthread_mutex_lock(&g_l1m);
+        ok = L1S.mode_on && L1S.asserting && !L1S.nopic && L1S.front >= 0 && L1S.front < L1S.nsurf && L1S.s[L1S.front].info.vaddr;
+        if (ok)
+            memcpy(to + (size_t)y * L1_STRIDE, L1S.s[L1S.front].info.vaddr + (size_t)y * L1_STRIDE, L1_STRIDE);
+        pthread_mutex_unlock(&g_l1m);
+        if (!ok)
+            return -1;
+    }
+    return 0;
+}
 void l1_surfaces_free(void)
 {
     pthread_mutex_lock(&g_l1m);

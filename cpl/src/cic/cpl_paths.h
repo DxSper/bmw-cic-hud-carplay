@@ -495,6 +495,10 @@ struct cpl_queue {
     int index, count;
 };
 
+/* EXPERIMENT, needs arrows.on: CarPlay's picture on the head-up display, only while the car stands (hud_view.h).
+ * "mode white red most": mode 1 the colour test card, 2 the whole picture, 3 the map, 4 the next-turn card; white, red: the
+ * terminal's colour numbers (0 .. 19) for them; most: rectangles per picture (16 .. 400). Default "1 4 4 120". */
+#define CPL_HUDVIEW_ON CPL_DIR "/hudview.on"
 #define CPL_ARROWS_ON CPL_DIR "/arrows.on" /* exists = the phone's turn arrows in the instrument cluster */
 /* exists = the owner switched the cluster arrows off (CarPlay page button or a long push of the steering-wheel scroll wheel);
  * kept across sessions. */
