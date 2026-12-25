@@ -8,6 +8,10 @@ many strokes are missing or broken, text is not legible.
 
 ![CarPlay's picture on an F30's windshield, four moments](windscreen-carplay.jpg)
 
+CarPlay's home screen, a part of it: two rows of icons with their labels as bars.
+
+![CarPlay's home screen on the windshield](windscreen-home.jpg)
+
 The test card before it, which gave the colours and the visible part:
 
 ![The test card on an F30's windshield](windscreen-test-card.jpg)
