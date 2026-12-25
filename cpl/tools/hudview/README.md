@@ -2,8 +2,13 @@
 
 Goal: show CarPlay on the windshield head-up display of a BMW with CIC and a factory HUD (first target: F30).
 
-**Status (25 Dec 2026): the test card was drawn on the windshield of an F30 (CIC, factory HUD). CarPlay's picture was not
-shown there yet.** So far that picture is only on the virtual HUD further down, a model that now uses the colours seen.
+**Status (25 Dec 2026): strokes of CarPlay's picture (roads of the map) were drawn on the windshield of an F30 (CIC, factory
+HUD), standing.** Only in the small arrow area, about 126 x 60 cells, not over the whole head-up display. Hard to read so far:
+many strokes are missing or broken, text is not legible.
+
+![CarPlay's picture on an F30's windshield, four moments](windscreen-carplay.jpg)
+
+The test card before it, which gave the colours and the visible part:
 
 ![The test card on an F30's windshield](windscreen-test-card.jpg)
 
@@ -16,7 +21,7 @@ What that photo and one of a straight arrow say:
 - So the picture goes into lines 16 to 76. The stock turn arrows lose their lower part on this car, too.
 
 The encoder alone was run in an emulated CIC (QNX 6.3.2, SH7785) and gave the same bytes as on a PC. The
-plugin's library loads there too, but its HUD code has only run on a PC, with a simulated car (`plugin_test.py`).
+plugin's library loads there too. Its HUD code runs on a PC with a simulated car (`plugin_test.py`) and in that one F30.
 
 ![Output of the virtual HUD](virtual-hud.png)
 
