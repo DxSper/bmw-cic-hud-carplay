@@ -4,3 +4,4 @@ testpic.uyvy
 *.exe
 encode
 *.bin.png
+plugin-rle*.png

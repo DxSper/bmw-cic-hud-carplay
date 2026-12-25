@@ -4,7 +4,7 @@ Goal: show CarPlay on the windshield head-up display of a BMW with CIC and a fac
 
 **Status (25 Dec 2026): strokes of CarPlay's picture (roads of the map) were drawn on the windshield of an F30 (CIC, factory
 HUD), standing.** Only in the small arrow area, about 126 x 60 cells, not over the whole head-up display. Hard to read so far:
-many strokes are missing or broken, text is not legible.
+many strokes are missing or broken, text is not legible. A way to send real pictures is ready but not tried in a car, see below.
 
 ![CarPlay's picture on an F30's windshield, four moments](windscreen-carplay.jpg)
 
@@ -44,16 +44,30 @@ a new picture came every 2 to 5 seconds (10 commands at a time; now 20, not time
 from the cluster, neither good nor bad**, so "nothing was refused" says nothing about the areas that stayed dark.
 Area 1, the frame around BMW's navigation areas there, showed neither dots nor the picture. The other areas are still to be tried.
 
-### Next: other places in the head-up display (mode 8, not tried in a car)
+### Next: real pictures (modes 8 to 10, not tried in a car yet)
 
-The cluster's areas are made by the CIC itself: BMW's navigation asks for each one (`200`: kind and name) and puts it into a
-numbered place of a frame (`22B`). Pedro98XX's patch for the E60 has these commands. Mode 8 asks for a drawing area of its own and
-puts it into places 1 to 16, about 5 seconds each, with the place's number and a dot every 40 units. If the cluster does not
-answer, BMW's arrow area is moved instead and then put into place 4, the arrow's on an E60 (assumed for the F30). It is meant to show
-whether any place is larger than the arrow's. Expected to last until the cluster sleeps at most.
+![CarPlay as pictures of 250 x 116 points, in the virtual HUD](virtual-hud-pictures.png)
 
-The virtual HUD here takes the same commands, but it is a model from measurements, not the cluster's firmware: sizes of places other
-than the arrow's are unknown, so it only counts what is drawn there.
+*Made-up map, virtual HUD. Left the test cards, then the whole picture and a closer part.*
+
+- **[nguyentoron/nbtevo-hud-sport](https://github.com/nguyentoron/nbtevo-hud-sport) shows whole pictures in full colour on the
+  factory HUD of an F30**, about 3 a second. That car has an NBT Evo and an M3's 6WA cluster, not a CIC. They go to area 19,
+  250 x 116 points, with `C05`. According to that project the cluster's program takes pictures in areas 19 and 20 only.
+- BMW's navigation on this CIC has the same way out: a junction view for the colour head-up display, sent in pieces with 32-bit run
+  lengths into areas it asks for as `1.JunctionView` and `2.JunctionView`, in the frame `TopFrame3`. It asks only if
+  `JUNCTION_VIEW_HUD` is coded. In our F30 it did not ask, and the numbers 16 to 21 are left out: the six areas of that group would
+  fill them.
+- So mode 8 asks for these two areas itself and sends pictures, packed both ways in turn: 32 bits (as this CIC does) and 16 bits (as
+  that F30 needs). The test card's large number says which one is on show. Without an answer it takes the numbers 16 and 19.
+
+Not known: whether the cluster of a CIC car draws these pictures, which way of packing it takes, and how fast the bus is. The 16-bit
+packing was compared with nbtevo-hud-sport's own encoder: the same bytes. Set CarPlay to its dark appearance: black is transparent on
+a windshield.
+
+An earlier version tried the numbers in `22B` as places of the head-up display. That was wrong: in BMW's code they are the kind of
+thing put into the frame (street 3, distance 5, unit 2, pictures 4, bar 6).
+
+The virtual HUD takes the same commands and unpacks both kinds, but it is a model from measurements, not the cluster's firmware.
 
 ## Try it on a PC
 
@@ -73,7 +87,7 @@ the phone, a cluster that refuses.
 
 | Field | Meaning | Default |
 |---|---|---|
-| mode | 1 colour test card, 2 whole picture, 3 map, 4 next-turn card, 5 these and 7 in turn, 6 looks once at BMW's navigation areas (dots every 40 units, red at multiples of 200, and the area's number), then as 7, 7 close-up around the own position, 8 tries the places 1 to 16 once, then as 7 | 1 |
+| mode | 1 colour test card, 2 whole picture, 3 map, 4 next-turn card, 5 these and 7 in turn, 6 looks once at BMW's navigation areas (dots every 40 units, red at multiples of 200, and the area's number), then as 7, 7 close-up around the own position, 8 real pictures, packed both ways in turn, 9 real pictures with 32 bits, 10 with 16 bits | 1 |
 | white, red | the terminal's colour numbers, 0 to 19 | 7 8 |
 | most | rectangles per picture, 16 to 400 | 120 |
 
@@ -85,8 +99,7 @@ Tested in one car only: at your own risk, parked, and only if you know how to re
 
 - Do other cars show the same colours and the same 76 lines?
 - How many polygons does one area take, and how fast is the bus on a CIC?
-- F30 with a 126 x 126 arrow area: what does mode 8 show (video)?
-- Is there a larger drawing area, or a way to send bitmaps?
+- CIC with a factory HUD: what does mode 8 show (video)? The card "32", the card "16", or nothing?
 - How does the cluster feed the HUD its picture on an F30?
 - MOST traces of function block `0x82`, code review, testers with CIC and a factory HUD
 
@@ -96,4 +109,5 @@ Please post no BMW firmware, VINs or MFi files.
 ## Credits
 
 Based on [FullBashes/bmw-cic-mmi](https://github.com/FullBashes/bmw-cic-mmi), whose turn arrows (`hud_arrow.h`) already
-use this channel; also on published findings by Pedro98XX (commands that make and place areas) and JayJay3071. GPL-3.0, as the rest of `cpl/`.
+use this channel; also on published findings by Pedro98XX (commands that make and place areas), JayJay3071 (32-bit packing) and
+nguyentoron (pictures on an F30's HUD, 16-bit packing). GPL-3.0, as the rest of `cpl/`.

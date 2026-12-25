@@ -115,7 +115,7 @@ struct HudQueue { int at, n; HudCmd c[HUD_MAX_CMD]; };
 enum { HUD_GATE_HEAD = 12, HUD_GATE_BYTES = HUD_GATE_HEAD + HUD_CMD_BYTES };
 static int hud_is_drawing(unsigned block, unsigned fkt, unsigned op) {
     return block == 0x82 && op == 6 && (fkt == 0x204 || fkt == 0x20e || fkt == 0x210 || fkt == 0x21b || fkt == 0x21d || fkt == 0x220 || fkt == 0x227 ||
-                                        fkt == 0x203 || fkt == 0x219 || fkt == 0x21c || fkt == 0x22b);      /* not 200: its answer has to come back to us */
+                                        fkt == 0x203 || fkt == 0x219 || fkt == 0x21c || fkt == 0x22b || fkt == 0xc05);      /* not 200: its answer has to come back to us */
 }
 /* The bytes to send, 0 if it does not fit. */
 static unsigned hud_gate_message(unsigned char* to, unsigned device, unsigned block, unsigned instance, unsigned fkt, unsigned op,

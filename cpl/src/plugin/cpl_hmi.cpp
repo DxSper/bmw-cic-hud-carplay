@@ -4884,18 +4884,19 @@ static char g_hud_dist[8], g_hud_unit[4];
 static unsigned long* g_hud_slot = 0; static unsigned long g_hud_orig = 0;
 static volatile unsigned g_hud_sent = 0, g_hud_good = 0, g_hud_bad = 0;
 static volatile unsigned g_hud_bad_fkt = 0, g_hud_bad_op = 0;
-static volatile unsigned g_hvp_made = 0, g_hvp_answers = 0;   /* hud_view.h, mode 8: the number of the area made for us */
+static volatile unsigned g_hvb_frame = 0, g_hvb_area = 0, g_hvb_answers = 0;   /* hud_view.h, modes 8 to 10: the numbers of the areas made for us */
 static volatile unsigned long g_hud_buffer_vt = 0;  /* a message's data: a buffer object at +12 (its vtable, the data at +4, how much at +12) */
-static void hvp_answer(const unsigned char* d, unsigned n) {   /* to 200: our number and the area's */
-    g_hvp_answers = g_hvp_answers + 1;
-    if (n >= 4 && d[0] == HVP_HANDLE && d[1] == 2 && !d[2] && d[3]) g_hvp_made = d[3];
+static HvBitmap g_hvb;                             /* the picture; not changed while its pieces are being sent */
+static void hvb_answer(const unsigned char* d, unsigned n) {   /* to 200: our number and the area's */
+    g_hvb_answers = g_hvb_answers + 1;
+    if (n >= 4 && d[0] == HVB_HANDLE && !d[2] && d[3]) { if (d[1] == 8) g_hvb_frame = d[3]; else if (d[1] == 4) g_hvb_area = d[3]; }
 }
 typedef int (*HudUnknown)(void*, unsigned);
 extern "C" int cpl_hud_answer(void* self, unsigned fkt, const unsigned char* msg) {
     if (msg && *(const unsigned short*)(msg + 6) == fkt && fkt >= 0x200) {
         unsigned op = msg[8];
         const unsigned long* b = (const unsigned long*)(msg + 12);
-        if (op == 0x0d && fkt == 0x200 && g_hud_buffer_vt && b[0] == g_hud_buffer_vt && b[1] && b[3] < 256) hvp_answer((const unsigned char*)b[1], (unsigned)b[3]);
+        if (op == 0x0d && fkt == 0x200 && g_hud_buffer_vt && b[0] == g_hud_buffer_vt && b[1] && b[3] < 256) hvb_answer((const unsigned char*)b[1], (unsigned)b[3]);
         if (op == 0x0d || op == 0x0c) g_hud_good = g_hud_good + 1;
         else { g_hud_bad = g_hud_bad + 1; g_hud_bad_fkt = fkt; g_hud_bad_op = op; }
         return 1;                                  /* known: HmiMain makes no error of it */
@@ -4915,14 +4916,22 @@ extern "C" int cpl_hud_unknown(void* self, unsigned fkt) { return cpl_hud_answer
  * commands are sent by us, with the area kept (hud_gate_message); all others go on as they were. */
 enum { HUD_GATE_CHANNEL = 2320 };                  /* the channel, in CSvcPlatformHB */
 typedef int (*HudGate)(void*, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, const unsigned char*);
+/* A picture's piece: the data after the head. */
+static unsigned hvb_whole(unsigned char* m, unsigned n, const unsigned char* head, unsigned len) {
+    const unsigned char* d = 0; int more = hvb_piece(&g_hvb, head, len, &d);
+    for (int i = 0; i < more; ++i) m[n++] = d[i];
+    m[0] = (unsigned char)(n >> 8); m[1] = (unsigned char)n;
+    return more ? n : 0;
+}
 static unsigned long* g_hud_gate_slot = 0; static unsigned long g_hud_gate_orig = 0;
 static volatile unsigned g_hud_kept = 0, g_hud_lost = 0;
 extern "C" int cpl_hud_gate(void* self, unsigned own, unsigned device, unsigned block, unsigned instance, unsigned fkt, unsigned op,
                             unsigned len, const unsigned char* data) {
     if (hud_is_drawing(block & 255, fkt & 0xffff, op)) {
-        unsigned char m[HUD_GATE_BYTES];
+        unsigned char m[HUD_GATE_BYTES + HVB_PIECE];
         char* channel = (char*)self + HUD_GATE_CHANNEL;
         unsigned n = hud_gate_message(m, device & 0xffff, block & 255, instance & 255, fkt & 0xffff, op, data, len);
+        if (n && (fkt & 0xffff) == 0xc05) n = hvb_whole(m, n, data, len);
         int ok = n && ((int (*)(void*))g_hud_code[10].at)(channel) &&
                  ((int (*)(void*, const void*, unsigned))g_hud_code[11].at)(channel, m, n);
         if (ok) g_hud_kept = g_hud_kept + 1; else g_hud_lost = g_hud_lost + 1;
@@ -5299,38 +5308,49 @@ static void hv_look_all_clear(HudQueue* q, int bmw) {      /* bmw: it guides now
     for (int i = 0; i < HV_LOOKS; ++i) hv_look_clear(q, hv_look(i), bmw);
     for (int i = 0; !bmw && i < 2; ++i) if (g_hud_frames[i].area && g_hud_frames[i].area != HUD_AREA) hud_show(q, g_hud_frames[i].area, 0);
 }
-/* Mode 8, once per session, then mode 7: a drawing area of our own in one place of frame 1 after the other; without an answer
- * to its making, BMW's first arrow area instead, put back to HVP_ARROW at the end. All of it is gone when the cluster sleeps.
- * Never 203 with 0 (all areas) or with a number the cluster did not give us. */
-enum { HVP_STAY_MS = 4500, HVP_ANSWER_MS = 3000 };
-static int g_hvp_place = 1, g_hvp_step = 0; static unsigned g_hvp_area = 0; static long g_hvp_at = 0;
-static int g_hvp_silent = 0;                           /* asked once without an answer: not again, each could leave a hidden area behind */
-static void hvp_clean(HudQueue* q) {
-    const HudAreas& f = g_hud_frames[0];
-    unsigned own = g_hvp_made;
-    if (own) { hud_show(q, own, 0); hud_clear(q, own); hud_cmd(q, 0x203, own); }
-    if (g_hvp_area && g_hvp_area != own) { hud_clear(q, g_hvp_area); hvp_put(q, f.area, g_hvp_area, HVP_ARROW); }
-    g_hvp_made = 0; g_hvp_area = 0; g_hvp_step = 0;
+/* Modes 8 (both ways of packing in turn, each with a test card, the whole picture, a closer part), 9 (32 bits) and 10 (16 bits):
+ * the picture itself, 250 x 116 points. The areas are asked for once, by BMW's names; without an answer the numbers seen on other
+ * cars are used. They stay, empty and hidden, until the cluster sleeps. */
+enum { HVB_ANSWER_MS = 3000, HVB_LOOK_MS = 6000 };
+static int g_hvb_step = 0, g_hvb_asked = 0, g_hvb_what = 0, g_hvb_at = -1; static long g_hvb_since = 0;
+static void* hv_thread(void*);
+static int hvb_bits() { return g_hv_mode == 10 || (g_hv_mode == 8 && g_hvb_what >= 3) ? 16 : 32; }
+static unsigned hvb_area() { return g_hvb_area ? g_hvb_area : (unsigned)HVB_AREA; }
+static unsigned hvb_frame() { return g_hvb_frame ? g_hvb_frame : (unsigned)HVB_FRAME; }
+static void hvb_clean(HudQueue* q) {
+    if (g_hvb_step == 2) { hud_clear(q, hvb_area()); hud_show(q, hvb_area(), 0); hud_show(q, hvb_frame(), 0); }
+    g_hvb_step = 0; g_hvb_at = -1;
 }
-static void hvp_tick(HudQueue* q, long now) {                  /* the queue is empty */
-    const HudAreas& f = g_hud_frames[0];
-    if (g_hvp_place > HVP_PLACES || !f.area || !f.a) {
-        hvp_clean(q); hud_show(q, HUD_BUF_A, 0); hud_show(q, HUD_BUF_B, 1);
-        g_hv_mode = 7; g_hv_part = 3; g_hv_shown = HUD_BUF_B; g_hv_bad0 = g_hud_bad; hv_frame(q, HUD_AREA); clog("hud view: the places are done, now the picture"); return;
+static void hvb_tick(HudQueue* q, long now) {                  /* the queue is empty */
+    if (g_hvb_step == 0) {
+        if (!g_hvb_asked) { g_hvb_asked = 1; g_hvb_since = now; hvb_make(q, 8, "TopFrame3"); hvb_make(q, 4, "1.JunctionView"); }
+        g_hvb_step = 1; return;
     }
-    if (g_hvp_step == 0) { if (g_hvp_made) hud_cmd(q, 0x203, g_hvp_made); /* answered too late */ hv_frame(q, f.area); g_hvp_made = 0; g_hvp_answers = 0; if (!g_hvp_silent) hvp_make(q); g_hvp_at = now; g_hvp_step = 1; return; }
-    if (g_hvp_step == 1) {
-        if (!g_hvp_made && !g_hvp_silent && now - g_hvp_at < HVP_ANSWER_MS) return;
-        g_hvp_silent = !g_hvp_made;
-        g_hvp_area = g_hvp_made ? g_hvp_made : f.a; g_hvp_step = 2;
-        clog_val("hud view: answers to the making", (int)g_hvp_answers); clog_val("hud view: our own area (0: none, BMW's arrow area is moved)", (int)g_hvp_made);
-        hud_show(q, f.a, 0); hud_show(q, f.b, 0);
-        if (g_hvp_made) { hud_u8(hud_cmd(q, 0x219, g_hvp_area), 0); hud_u8(hud_cmd(q, 0x21c, g_hvp_area), 3); }
+    if (g_hvb_step == 1) {
+        if (!(g_hvb_frame && g_hvb_area) && now - g_hvb_since < HVB_ANSWER_MS) return;
+        clog_val("hud view: answers to the making", (int)g_hvb_answers); clog_val("hud view: the frame's number (0: none given, 16 taken)", (int)g_hvb_frame);
+        clog_val("hud view: the picture's number (0: none given, 19 taken)", (int)g_hvb_area);
+        hvb_put(q, hvb_frame(), hvb_area());
+        hud_show(q, HUD_BUF_A, 0); hud_show(q, HUD_BUF_B, 0); hud_show(q, HUD_AREA, 0);     /* BMW's frame hides a picture under it */
+        hud_clear(q, hvb_area()); hud_show(q, hvb_frame(), 1); hud_show(q, hvb_area(), 1);
+        g_hvb_step = 2; g_hvb_at = -1; return;
+    }
+    if (g_hvb_at >= 0) {
+        for (int i = 0; i < HVB_PER_TICK && g_hvb_at < hvb_pieces(&g_hvb); ++i) hvb_send(q, &g_hvb, hvb_area(), g_hvb_at++);
+        if (g_hvb_at < hvb_pieces(&g_hvb)) return;
+        static int told = 0;
+        if (g_logs && told < 40) { ++told; clog_val("hud view: a picture sent, bits", g_hvb.wide); clog_val("  bytes", g_hvb.n); clog_val("  coarser by", g_hvb.loss); clog_val("  what", g_hvb_what); clog_val("  refused so far", (int)g_hud_bad); }
+        g_hvb_at = -1; g_hv_state = 0; g_hv_rest = now;
+        if (g_hv_mode == 8) { g_hvb_what = (g_hvb_what + 1) % 6; g_hv_rest = now + HVB_LOOK_MS; }
         return;
     }
-    clog_val("hud view: place", g_hvp_place);
-    hud_show(q, g_hvp_area, 0); hvp_put(q, f.area, g_hvp_area, g_hvp_place); hvp_card(q, g_hvp_area, g_hvp_place); hud_show(q, g_hvp_area, 1);
-    ++g_hvp_place; g_hv_rest = now + HVP_STAY_MS;
+    if (g_hv_state == 0) { g_hv_state = 1; if (spawn(&hv_thread) != 0) g_hv_state = 3; }
+    else if (g_hv_state == 2) { g_hvb_at = 0; g_hv_none = 0; }
+    else if (g_hv_state == 3) {                                /* CarPlay is not on the screen: its last picture does not stay */
+        g_hv_state = 0; g_hv_rest = now;
+        if (!g_hv_none) g_hv_none = now;
+        else if (g_hv_none > 0 && now - g_hv_none >= 2000) { hud_clear(q, hvb_area()); g_hv_none = -1; clog("hud view: no picture on the screen, cleared"); }
+    }
 }
 static void* hv_thread(void*) {
     static const HvCrop part[4] = {{0, 0, 1280, 480}, {120, 0, 720, 480}, {805, 0, 475, 240}, {448, 123, 480, 229}};   /* the last: around the own position */
@@ -5342,7 +5362,11 @@ static void* hv_thread(void*) {
         for (int y = 0; fd >= 0 && y < HV_LINES; y += HV_SKIP) if (write(fd, p + y * HV_STRIDE, HV_STRIDE) != HV_STRIDE) break;
         if (fd >= 0) close(fd);
     }
-    if (ok) { hv_scale(&g_hv_work, p, HV_STRIDE, part[g_hv_part], HV_SKIP); hv_lit(&g_hv_work, 3, 18); hv_cut(&g_hv_work, g_hv_most); }
+    if (ok && g_hv_mode >= 8) {
+        int bits = hvb_bits(), what = g_hv_mode == 8 ? g_hvb_what % 3 : 1;
+        if (what == 0) hvb_card(&g_hvb, bits); else hvb_scale(&g_hvb, p, HV_STRIDE, part[what - 1], HV_SKIP);
+        hvb_pack(&g_hvb, bits); ok = g_hvb.n > 0;
+    } else if (ok) { hv_scale(&g_hv_work, p, HV_STRIDE, part[g_hv_part], HV_SKIP); hv_lit(&g_hv_work, 3, 18); hv_cut(&g_hv_work, g_hv_most); }
     free(p);
     __asm__ __volatile__("" : : : "memory");
     g_hv_state = ok ? 2 : 3;
@@ -5358,9 +5382,9 @@ static void hv_read() {
         if (*s < '0' || *s > '9') break;
         for (v[i] = 0; *s >= '0' && *s <= '9' && v[i] < 1000; ++s) v[i] = v[i] * 10 + (*s - '0');
     }
-    if (v[0] < 1 || v[0] > 8 || v[1] > 19 || v[2] > 19) { clog("hud view: off, hudview.on is not understood"); return; }
+    if (v[0] < 1 || v[0] > 10 || v[1] > 19 || v[2] > 19) { clog("hud view: off, hudview.on is not understood"); return; }
     g_hv_mode = v[0]; g_hv_ink.white = v[1]; g_hv_ink.red = v[2]; g_hv_most = v[3] < 16 ? 16 : v[3] > HV_MAX_RECT ? (int)HV_MAX_RECT : v[3];
-    g_hv_part = g_hv_mode >= 2 && g_hv_mode <= 4 ? g_hv_mode - 2 : g_hv_mode >= 7 ? 3 : 0; g_hvp_place = 1; g_hvp_step = 0; g_hvp_area = 0; g_hv_turns = 0; g_hv_look = 0; g_hv_saved = g_hv_seq = 0;
+    g_hv_part = g_hv_mode >= 2 && g_hv_mode <= 4 ? g_hv_mode - 2 : g_hv_mode == 7 ? 3 : 0; g_hvb_what = 0; g_hv_turns = 0; g_hv_look = 0; g_hv_saved = g_hv_seq = 0;
     clog_val("hud view: on, mode", g_hv_mode);
 }
 static void hv_look_start(HudQueue* q, const HvLook& l) {
@@ -5376,19 +5400,19 @@ static int hv_tick(long now, int guides) {
     int no = !g_hv_mode ? 1 : guides ? 2 : !g_hud_at.native ? 3 : !(g_cp_busy && g_cp_busy()) ? 4 : !fresh ? 5 : g_speed_cm_s >= 100 ? 6 : hud_bmw() ? 7 : 0;
     if (g_hv_mode && no != why) { why = no; clog_val("hud view: 0 may show, else not: 2 guidance 3 no 126 x 126 area 4 no session 5 speed not known 6 moving 7 BMW", no); }
     if (no && !g_hv_on) return 0;
-    if (no == 7 && !(g_hv_mode == 6 || g_hv_mode == 8 || g_hv_on == 2)) { g_hv_on = 0; hud_forget(); return 1; }     /* what is there is BMW's now */
+    if (no == 7 && !(g_hv_mode == 6 || g_hv_mode >= 8 || g_hv_on == 2)) { g_hv_on = 0; hud_forget(); return 1; }     /* what is there is BMW's now */
     char* fn = hud_proxy();
     if (!fn) { g_hv_on = 0; hud_forget(); return 1; }
     if (no) {                                              /* taken away at once, whatever was still to be sent */
-        if (g_hv_on == 1) { g_hud_q.at = g_hud_q.n = 0; if (g_hv_mode == 6) hv_look_all_clear(&g_hud_q, no == 7); if (g_hv_mode == 8) hvp_clean(&g_hud_q); if (no != 7) hud_end(&g_hud_q); g_hv_on = 2; }
+        if (g_hv_on == 1) { g_hud_q.at = g_hud_q.n = 0; if (g_hv_mode == 6) hv_look_all_clear(&g_hud_q, no == 7); if (g_hv_mode >= 8) hvb_clean(&g_hud_q); if (no != 7) hud_end(&g_hud_q); g_hv_on = 2; }
     } else {
         if (g_hv_on == 2 && !g_hud_q.n) g_hv_on = 0;
         if (!g_hv_on) { if (g_hud_q.n) return 0; hud_begin(&g_hud_q); g_hv_on = 1; g_hv_shown = HUD_BUF_B; g_hv_pos = 0; g_hv_rest = 0; g_hv_bad0 = g_hud_bad; if (g_hv_state != 1) g_hv_state = 0; g_hv_drawn = 0; g_hv_none = 0; }
-        else if (g_hv_on == 1 && !g_hud_q.n && now - g_hv_rest >= HV_REST_MS) {
+        else if (g_hv_on == 1 && !g_hud_q.n && (g_hvb_at >= 0 || now - g_hv_rest >= HV_REST_MS)) {
             unsigned next = g_hv_shown == HUD_BUF_A ? HUD_BUF_B : HUD_BUF_A;
             if (g_hv_mode != 8 && g_hud_bad - g_hv_bad0 > (unsigned)HV_BAD) { clog_val("hud view: off, the cluster refuses, function", (int)g_hud_bad_fkt); g_hv_mode = 0; return 1; }
             if (g_hv_mode == 1) { if (!g_hv_pos) { hv_palette(&g_hud_q, g_hv_shown, next); g_hv_shown = next; g_hv_pos = 1; } }
-            else if (g_hv_mode == 8) hvp_tick(&g_hud_q, now);
+            else if (g_hv_mode >= 8) hvb_tick(&g_hud_q, now);
             else if (g_hv_mode == 6 && g_hv_drawn) {
                 hv_look_clear(&g_hud_q, hv_look(g_hv_look)); g_hv_drawn = 0; g_hv_pos = 0;
                 if (++g_hv_look >= HV_LOOKS) { g_hv_mode = 7; g_hv_part = 3; g_hv_shown = HUD_BUF_B; hv_frame(&g_hud_q, HUD_AREA); clog("hud view: the areas are done, now the picture"); }
