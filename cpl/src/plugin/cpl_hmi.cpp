@@ -3073,7 +3073,8 @@ static volatile int g_ao_need_unplug = 0; /* a session ran: wait until the phone
 /* USB hung in a session that had shown its picture: ao_thread connects again once, whatever Auto-open says (libcicplay
  * restarts io-usb in that Connect). Connect or Disconnect ends the wish. */
 static volatile int g_usb_again = 0;
-static volatile int g_usb_agains = 0;     /* such reconnects since the CIC started */
+static volatile int g_usb_agains = 0;     /* such reconnects in a row (CPL_USB_AGAIN_OK_MS) */
+static volatile long g_first_pic_ms = 0;  /* this session's first picture, 0 none yet */
 static volatile long g_usb_again_ms = 0;
 static void clamp_user();                  /* Clamp R (below): Connect and Disconnect hand it to the user */
 static volatile int g_bye = 0;            /* Disconnect pressed since the last Connect */
@@ -3272,6 +3273,7 @@ static void* cp_poll_thread(void*) {
             if (bg_keep_ok()) { hidden_req = 1; clog("user left CarPlay -> hide picture, keep audio"); auto_request(5); }
             else { live_req = 0; clog("user left CarPlay -> stop display"); auto_request(4); }
         }
+        if (g_session_shown && !g_first_pic_ms) g_first_pic_ms = mono_ms() | 1;
         if (g_ao_running && g_live_disp && g_session_shown && (unsigned long)(mono_ms() - g_live_disp_ms) > (unsigned long)CPL_AUTO_OK_MS) ao_done(1);
         /* Voice with the picture hidden: the executor worker is idle then, wake it
            (it keeps ticking while voice_needs_tick()). */
@@ -3293,6 +3295,8 @@ static void* cp_poll_thread(void*) {
         g_dongle_again = 1; g_dongle_again_ms = g_ao_last_end;
         clog("wireless adapter unplugged: CarPlay connects again when it is back (10 min)");
     }
+    /* Only hangs in quick succession (a dead link) use up the reconnects: a session that worked starts the count again. */
+    if (g_first_pic_ms && (unsigned long)(g_ao_last_end - g_first_pic_ms) >= (unsigned long)CPL_USB_AGAIN_OK_MS) g_usb_agains = 0;
     if (g_cp_usb_hung && g_cp_usb_hung()) {
         clog_val("USB hung in this session; reconnects so far", g_usb_agains);
         if (g_session_shown && !g_bye && g_usb_agains < CPL_USB_AGAIN_MAX) { g_usb_again_ms = g_ao_last_end; g_usb_again = 1; }
@@ -3350,7 +3354,7 @@ static int do_connect(void* app, int automatic) {
     keys_install();
     g_tilt_key = 0;   /* a new receiver: nothing is held there */
     tui_keys_release("new connect");
-    g_live_user = 1; g_focus_left = 0; g_session_shown = 0;
+    g_live_user = 1; g_focus_left = 0; g_session_shown = 0; g_first_pic_ms = 0;
     g_cp_polling = 1;
     static int watching = 0;
     if (!watching) watching = spawn(&tick_watch_thread) == 0;
