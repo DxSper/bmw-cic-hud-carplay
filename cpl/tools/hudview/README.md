@@ -39,7 +39,8 @@ drawing commands over MOST to function block `0x82`. `src/plugin/hud_view.h` the
 3. cuts them into rectangles and sends each as a filled polygon, into the hidden one of two buffers, then switches
 
 A picture is about 4 to 13 KB. At 7 KB/s (measured by others on an NBT car, not on a CIC) that is 0.6 to 2 s per
-picture: a slow, simplified view, not video. The plugin sends at about half that speed.
+picture: a slow, simplified view, not video. The plugin sends at about half that speed. In the F30
+a new picture came every 2 to 5 seconds, without a refusal in the log.
 
 ## Try it on a PC
 
