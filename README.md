@@ -6,7 +6,7 @@
 > For normal use, take the original: [FullBashes/bmw-cic-mmi](https://github.com/FullBashes/bmw-cic-mmi).
 >
 > It starts from FullBashes' 2027.1.43 and adds fixes from [wdijahah/bmw-cic-mmi](https://github.com/wdijahah/bmw-cic-mmi):
-> #220, #224, #256 and the still open #113, #238, #246, #277, #295, #296, #297. Its Pre Release 3 is not in yet.
+> #220, #224, #256, #294 and the still open #113, #238, #246, #277, #295, #296, #297. Its Pre Release 3 is not in yet.
 > This combination compiles, but has not been tried in a car.
 
 Two plugins for the BMW CIC HIGH head unit, each installed by its own USB stick or both from one stick with an

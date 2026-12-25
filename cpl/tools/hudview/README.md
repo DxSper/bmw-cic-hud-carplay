@@ -3,7 +3,8 @@
 Goal: show CarPlay on the windshield head-up display of a BMW with CIC and a factory HUD (first target: F30).
 
 **Status: never shown on a real windshield.** It works on the virtual HUD below, which is a model with assumptions.
-The plugin code compiles for the CIC (SH4, QNX 6.3), but has not been run in a car or in an emulated CIC.
+The encoder alone was run in an emulated CIC (QNX 6.3.2, SH7785) and gave the same bytes as on a PC. The plugin with it
+compiles, but has not been run in a car or in an emulated CIC.
 
 ![Output of the virtual HUD](virtual-hud.png)
 
