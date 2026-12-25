@@ -33,7 +33,7 @@ int main(int c, char** v) {
     FILE* f = fopen(v[1], "rb"); if (!f || fread(pic, 1, sizeof pic, f) != sizeof pic) return 3; fclose(f);
     HudAreas a = {1,3,7,4,5,4,63,63,0,31,2,0,0,6,1}; g_hud_at = a;
 #define PART(name) fclose(out); out = fopen(name, "wb")
-    out = fopen("show.bin", "wb"); hv_read(); int n = run(15000, 0); printf("CHECK shows %d\n", n > 0);
+    out = fopen("show.bin", "wb"); hv_read(); int n = run(g_hv_mode == 5 ? 60000 : 15000, 0); printf("CHECK shows %d\n", n > 0);
     PART("gone.bin"); g_speed_cm_s = 500; n = run(2000, 0); printf("CHECK moving_takes_it_away %d\n", n > 0 && !g_hv_on && run(5000, 0) == 0);
     g_speed_cm_s = -1; printf("CHECK speed_unknown_silent %d\n", run(9000, 0) == 0);
     g_speed_cm_s = 0; printf("CHECK phone_guides_silent %d\n", run(3000, 1) == 0);
@@ -49,14 +49,16 @@ bad = 0; pic = str((here / "testpic.uyvy").resolve())
 with tempfile.TemporaryDirectory() as t:
     (Path(t) / "t.cpp").write_text(STUB + s[a:b] + MAIN, encoding="utf-8")
     exe = Path(t) / "t.exe"; subprocess.run(["g++", "-O1", "-w", "-I" + str(src), str(Path(t) / "t.cpp"), "-o", str(exe)], check=True)
-    for conf in ("1 4 4 120", "2 1 2 120", "3 1 2 400", "4 1 2 400"):
+    for conf in ("1 7 8 120", "2 7 8 120", "3 7 8 400", "4 7 8 400", "5 7 8 120"):
         (Path(t) / "hudview.on").write_bytes(conf.encode() + b"\n")
         o = subprocess.run([str(exe), pic], cwd=t, capture_output=True, text=True, check=True).stdout
         print("==", conf); print("\n".join("  " + l for l in o.splitlines() if not l.startswith("log")))
         bad += len(re.findall(r"CHECK \S+ 0", o))
         h = VHud(); h.feed((Path(t) / "show.bin").read_bytes()); im = h.shown[-1][1]
+        if conf[0] == "5": pics = {i.tobytes() for _, i in h.shown}; print("  different views", len(pics)); bad += len(pics) != 3
+        low = max((q[1] for x in h.ARROW for p, _ in h.items[x].values() for q in p), default=0); bad += conf[0] != "1" and low > 76
         lit = sum(im.resize((126, 126), 0).convert("L").histogram()[1:]); size = (Path(t) / "show.bin").stat().st_size
         h.feed((Path(t) / "gone.bin").read_bytes()); left = any(h.vis.get(x) and h.items[x] for x in h.ARROW)
-        print("  pictures", len(h.shown), "lit cells", lit, "bytes/s", size // 15, "errors", h.errors[:3], "left after moving", left)
+        print("  pictures", len(h.shown), "lit cells", lit, "bytes/s", size // (60 if conf[0] == "5" else 15), "lowest line", low, "errors", h.errors[:3], "left after moving", left)
         bad += bool(h.errors) + (lit == 0) + left; im.save(here / ("plugin-mode%s.bin.png" % conf[0]))
 print("FAILED" if bad else "ALL OK", bad); sys.exit(bool(bad))

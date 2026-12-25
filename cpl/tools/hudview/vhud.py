@@ -5,8 +5,8 @@ import struct
 from PIL import Image,ImageDraw
 class VHud:
     ARROW=(4,5); SIZE=126
-    # ASSUMPTION: 1 = white, 2 = red. The real numbers on a head-up display are not known: the test card is for that.
-    INK={1:(255,255,255),2:(255,40,30),4:(255,150,40)}
+    # As photographed on an F30's windscreen (test card, 25 Dec 2026). Not seen, or below the visible part: grey here.
+    INK={7:(255,255,255),8:(230,82,48),3:(227,81,34),**{c:(252,131,72) for c in (2,4,5,6,11)}}
     def __init__(s,rate=7000): s.rate=rate; s.t=0.0; s.items={4:{},5:{}}; s.vis={}; s.text={}; s.col={}; s.errors=[]; s.shown=[]; s.msgs=0
     def feed(s,data):
         i=0

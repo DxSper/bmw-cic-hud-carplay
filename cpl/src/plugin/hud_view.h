@@ -5,16 +5,19 @@
 #ifndef CPL_HUD_VIEW_H
 #define CPL_HUD_VIEW_H
 #include "hud_arrow.h"
-enum { HV_SIDE = 126, HV_MAX_RECT = 400 };
+/* Seen on an F30's windscreen (25 Dec 2026): of the 126 lines only those down to about 76 show; the test card's third row and
+ * the stem of our straight arrow (40 .. 107) both end there. Above 16 nothing was drawn yet. So the picture goes in 16 .. 76. */
+enum { HV_SIDE = 126, HV_TOP = 16, HV_HIGH = 60, HV_MAX_RECT = 400 };
 struct HvCrop { int x, y, w, h; };                      /* the part of the 1280 x 480 picture */
 struct HvRect { unsigned char x, y, w, h, red; };
-/* The terminal's colour numbers (0 .. 19) for white and red: which ones they are on a head-up display is what hv_palette is for. */
+/* The terminal's colour numbers (0 .. 19) for white and red: 7 and 8 on an F30 (hv_palette, 25 Dec 2026); 2 .. 6 and 11 are oranges. */
 struct HvInk { int white, red; };
 struct HvWork { unsigned char lum[HV_SIDE * HV_SIDE], cr[HV_SIDE * HV_SIDE], lit[HV_SIDE * HV_SIDE]; unsigned char a[HV_SIDE * HV_SIDE], b[HV_SIDE * HV_SIDE];
                 HvRect r[HV_MAX_RECT]; int n, w, h, lost; };
-/* The part, with its shape kept, as large as the square allows: mean brightness of each cell. UYVY: Y at the odd bytes. */
+/* The part, with its shape kept, as large as the part that shows allows: mean brightness of each cell. UYVY: Y at the odd bytes. */
 static void hv_scale(HvWork* k, const unsigned char* uyvy, int stride, HvCrop c, int every = 1) {   /* every: only each n-th line is there */
-    k->w = c.w >= c.h ? HV_SIDE : HV_SIDE * c.w / c.h; k->h = c.w >= c.h ? HV_SIDE * c.h / c.w : HV_SIDE;
+    k->w = HV_SIDE; k->h = HV_SIDE * c.h / c.w;
+    if (k->h > HV_HIGH) { k->h = HV_HIGH; k->w = HV_HIGH * c.w / c.h; }
     for (int y = 0; y < k->h; ++y) for (int x = 0; x < k->w; ++x) {
         int x0 = c.x + x * c.w / k->w, x1 = c.x + (x + 1) * c.w / k->w, y0 = c.y + y * c.h / k->h, y1 = c.y + (y + 1) * c.h / k->h;
         unsigned s = 0, n = 0; int most = 0;
@@ -76,7 +79,7 @@ static void hv_box(HudQueue* q, unsigned area, int item, int a, int b, int c, in
 }
 /* The commands, at most `room` (4 or more) at a time. pos from 0; 1 while there is more. White first, then red. */
 static int hv_send(HudQueue* q, const HvWork* k, HvInk ink, unsigned shown, unsigned next, int* pos, int room) {
-    int ox = (HV_SIDE - k->w) / 2, oy = (HV_SIDE - k->h) / 2;
+    int ox = (HV_SIDE - k->w) / 2, oy = HV_TOP + (HV_HIGH - k->h) / 2;
     if (*pos == 0) { hud_clear(q, next); --room; }
     for (; *pos < 2 * k->n; ++*pos) {
         int red = *pos >= k->n, i = red ? *pos - k->n : *pos;

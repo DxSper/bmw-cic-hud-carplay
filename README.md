@@ -1,8 +1,8 @@
 # bmw-cic-mmi: Android Auto and CarPlay for the BMW CIC head unit
 
 > [!NOTE]
-> **This fork is an experiment: CarPlay on the factory windshield head-up display.** It works on a virtual HUD only and
-> has never been shown on a real one. [How it works, and how to help](cpl/tools/hudview/README.md).
+> **This fork is an experiment: CarPlay on the factory windshield head-up display.** Our test card was drawn
+> on the windshield of an F30 (25 Dec 2026); CarPlay's picture itself was not shown there yet. [How it works, and how to help](cpl/tools/hudview/README.md).
 > For normal use, take the original: [FullBashes/bmw-cic-mmi](https://github.com/FullBashes/bmw-cic-mmi).
 >
 > It starts from FullBashes' 2027.1.43 and adds fixes from [wdijahah/bmw-cic-mmi](https://github.com/wdijahah/bmw-cic-mmi):

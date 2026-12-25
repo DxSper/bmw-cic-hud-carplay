@@ -5253,8 +5253,9 @@ static int hud_bar_now(long now) {
  * while neither BMW nor the phone guides. A thread reads and cuts the picture; the HMI thread only sends, HV_ROOM commands
  * at most every HV_EVERY_MS (about 3.5 KB/s, half of what was measured on such a channel). */
 extern "C" int l1_peek(unsigned char* to, int every);
-enum { HV_STRIDE = 2560, HV_LINES = 480, HV_SKIP = 2, HV_EVERY_MS = 100, HV_ROOM = 10, HV_REST_MS = 500, HV_BAD = 4 };
-static int g_hv_most = 120; static HvInk g_hv_ink = {4, 4};
+enum { HV_STRIDE = 2560, HV_LINES = 480, HV_SKIP = 2, HV_EVERY_MS = 100, HV_ROOM = 10, HV_REST_MS = 500, HV_BAD = 4, HV_TURNS = 6 };
+static int g_hv_most = 120; static HvInk g_hv_ink = {7, 8};
+static int g_hv_part = 0, g_hv_turns = 0;              /* mode 5: the three parts in turn, HV_TURNS pictures each */
 static int g_hv_pos = 0; static unsigned g_hv_shown = 0, g_hv_bad0 = 0; static long g_hv_at = 0, g_hv_rest = 0;
 static volatile int g_hv_state = 0;                    /* 0 nothing, 1 the thread works, 2 a picture is ready, 3 none could be read */
 static HvWork g_hv_work;
@@ -5262,14 +5263,14 @@ static void* hv_thread(void*) {
     static const HvCrop part[3] = {{0, 0, 1280, 480}, {120, 0, 720, 480}, {805, 0, 475, 240}};
     unsigned char* p = (unsigned char*)malloc(HV_STRIDE * HV_LINES);
     int ok = p && l1_peek(p, HV_SKIP) == 0;
-    if (ok) { hv_scale(&g_hv_work, p, HV_STRIDE, part[g_hv_mode - 2], HV_SKIP); hv_lit(&g_hv_work, 3, 18); hv_cut(&g_hv_work, g_hv_most); }
+    if (ok) { hv_scale(&g_hv_work, p, HV_STRIDE, part[g_hv_part], HV_SKIP); hv_lit(&g_hv_work, 3, 18); hv_cut(&g_hv_work, g_hv_most); }
     free(p);
     __asm__ __volatile__("" : : : "memory");
     g_hv_state = ok ? 2 : 3;
     return 0;
 }
 static void hv_read() {
-    char b[48]; int v[4] = {1, 4, 4, 120}, fd = open(CPL_HUDVIEW_ON, 0 /* O_RDONLY */), n = fd >= 0 ? (int)read(fd, b, sizeof b - 1) : -1;
+    char b[48]; int v[4] = {1, 7, 8, 120}, fd = open(CPL_HUDVIEW_ON, 0 /* O_RDONLY */), n = fd >= 0 ? (int)read(fd, b, sizeof b - 1) : -1;
     if (fd >= 0) close(fd);
     g_hv_mode = 0; if (n < 0) return;
     b[n] = 0; const char* s = b;
@@ -5278,8 +5279,9 @@ static void hv_read() {
         if (*s < '0' || *s > '9') break;
         for (v[i] = 0; *s >= '0' && *s <= '9' && v[i] < 1000; ++s) v[i] = v[i] * 10 + (*s - '0');
     }
-    if (v[0] < 1 || v[0] > 4 || v[1] > 19 || v[2] > 19) { clog("hud view: off, hudview.on is not understood"); return; }
+    if (v[0] < 1 || v[0] > 5 || v[1] > 19 || v[2] > 19) { clog("hud view: off, hudview.on is not understood"); return; }
     g_hv_mode = v[0]; g_hv_ink.white = v[1]; g_hv_ink.red = v[2]; g_hv_most = v[3] < 16 ? 16 : v[3] > HV_MAX_RECT ? (int)HV_MAX_RECT : v[3];
+    g_hv_part = g_hv_mode >= 2 && g_hv_mode <= 4 ? g_hv_mode - 2 : 0; g_hv_turns = 0;
     clog_val("hud view: on, mode", g_hv_mode);
 }
 /* HMI thread, from hud_tick when the arrows have nothing to show. 1: the area is ours in this tick. */
@@ -5307,6 +5309,7 @@ static int hv_tick(long now, int guides) {
                 if (!hv_send(&g_hud_q, &g_hv_work, g_hv_ink, g_hv_shown, next, &g_hv_pos, HV_ROOM)) {
                     static int told = 0; if (g_logs && told < 20) { ++told; clog_val("hud view: a picture sent, rectangles", g_hv_work.n); }
                     g_hv_shown = next; g_hv_pos = 0; g_hv_state = 0; g_hv_rest = now;
+                    if (g_hv_mode == 5 && ++g_hv_turns >= HV_TURNS) { g_hv_turns = 0; g_hv_part = (g_hv_part + 1) % 3; }
                 }
             }
         }

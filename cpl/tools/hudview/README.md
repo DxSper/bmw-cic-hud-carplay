@@ -2,7 +2,19 @@
 
 Goal: show CarPlay on the windshield head-up display of a BMW with CIC and a factory HUD (first target: F30).
 
-**Status: never shown on a real windshield.** It works on the virtual HUD below, which is a model with assumptions.
+**Status (25 Dec 2026): the test card was drawn on the windshield of an F30 (CIC, factory HUD). CarPlay's picture was not
+shown there yet.** So far that picture is only on the virtual HUD further down, a model that now uses the colours seen.
+
+![The test card on an F30's windshield](windscreen-test-card.jpg)
+
+What that photo and one of a straight arrow say:
+
+- One area can hold several colours. Drawn in rows of five from 0: **7 is white, 8 is red**, 2 to 6 and 11 are oranges
+  (3 is darker). 0, 1, 9, 10, 12, 13 and 14 gave no light.
+- **Only lines down to about 76 of the 126 show.** Colour 11's square (64 to 84) and the arrow's stem (40 to 107) are both
+  cut there. Colours 15 to 19 lie below it and are still unknown. Above line 16 nothing was tried.
+- So the picture goes into lines 16 to 76. The stock turn arrows lose their lower part on this car, too.
+
 The encoder alone was run in an emulated CIC (QNX 6.3.2, SH7785) and gave the same bytes as on a PC. The
 plugin's library loads there too, but its HUD code has only run on a PC, with a simulated car (`plugin_test.py`).
 
@@ -13,7 +25,7 @@ plugin's library loads there too, but its HUD code has only run on a PC, with a 
 In an emulated CIC only one display could be opened, so no direct video output to the HUD was found. The CIC can send
 drawing commands over MOST to function block `0x82`. `src/plugin/hud_view.h` therefore:
 
-1. shrinks the picture to at most 126 x 126 cells, the size of the arrow area
+1. shrinks the picture to at most 126 x 60 cells, the part of the 126 x 126 arrow area that was seen to show
 2. keeps strokes (roads, text, arrows), as white or red
 3. cuts them into rectangles and sends each as a filled polygon, into the hidden one of two buffers, then switches
 
@@ -38,17 +50,17 @@ the phone, a cluster that refuses.
 
 | Field | Meaning | Default |
 |---|---|---|
-| mode | 1 colour test card, 2 whole picture, 3 map, 4 next-turn card | 1 |
-| white, red | the terminal's colour numbers, 0 to 19 | 4 4 |
+| mode | 1 colour test card, 2 whole picture, 3 map, 4 next-turn card, 5 these three in turn | 1 |
+| white, red | the terminal's colour numbers, 0 to 19 | 7 8 |
 | most | rectangles per picture, 16 to 400 | 120 |
 
-Start with the test card. It draws colours 0 to 19, five per row, starting top left: note which are white and red.
+On another car start with the test card: colours 0 to 19, five per row, starting top left.
 It shows only while the car stands with a known GPS speed, and while neither BMW nor the phone guides.
-Untested in a car: at your own risk, parked, and only if you know how to restore your CIC.
+Tested in one car only: at your own risk, parked, and only if you know how to restore your CIC.
 
 ## Help wanted
 
-- Which colour numbers are white and red on a real HUD?
+- Do other cars show the same colours and the same 76 lines?
 - How many polygons does one area take, and how fast is the bus on a CIC?
 - Is there a larger drawing area, or a way to send bitmaps?
 - How does the cluster feed the HUD its picture on an F30?
