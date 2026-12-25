@@ -55,7 +55,7 @@ with tempfile.TemporaryDirectory() as t:
         print("==", conf); print("\n".join("  " + l for l in o.splitlines() if not l.startswith("log")))
         bad += len(re.findall(r"CHECK \S+ 0", o))
         h = VHud(); h.feed((Path(t) / "show.bin").read_bytes()); im = h.shown[-1][1]
-        lit = sum(1 for p in im.resize((126, 126), 0).convert("RGB").get_flattened_data() if hasattr(im, "get_flattened_data") else im.resize((126, 126), 0).getdata() if p != (0, 0, 0)); size = (Path(t) / "show.bin").stat().st_size
+        lit = sum(im.resize((126, 126), 0).convert("L").histogram()[1:]); size = (Path(t) / "show.bin").stat().st_size
         h.feed((Path(t) / "gone.bin").read_bytes()); left = any(h.vis.get(x) and h.items[x] for x in h.ARROW)
         print("  pictures", len(h.shown), "lit cells", lit, "bytes/s", size // 15, "errors", h.errors[:3], "left after moving", left)
         bad += bool(h.errors) + (lit == 0) + left; im.save(here / ("plugin-mode%s.bin.png" % conf[0]))
