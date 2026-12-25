@@ -5253,38 +5253,45 @@ static int hud_bar_now(long now) {
 /* ---- CarPlay's picture on the head-up display (hud_view.h), hudview.on: an experiment, not tried in a car ----
  * Only on a head-up display's 126 x 126 area, only while the car is known to stand (a fresh speed under 1 m/s), and only
  * while neither BMW nor the phone guides. A thread reads and cuts the picture; the HMI thread only sends, HV_ROOM commands
- * at most every HV_EVERY_MS (about 3.5 KB/s, half of what was measured on such a channel). */
+ * at most every HV_EVERY_MS (in the car this runs about 4 times a second: some 3 KB/s). */
 extern "C" int l1_peek(unsigned char* to, int every);
-enum { HV_STRIDE = 2560, HV_LINES = 480, HV_SKIP = 2, HV_EVERY_MS = 100, HV_ROOM = 10, HV_REST_MS = 500, HV_BAD = 4, HV_TURNS = 6 };
+enum { HV_STRIDE = 2560, HV_LINES = 480, HV_SKIP = 2, HV_EVERY_MS = 100, HV_ROOM = 20, HV_REST_MS = 500, HV_BAD = 4, HV_TURNS = 6 };
 static int g_hv_most = 120; static HvInk g_hv_ink = {7, 8};
-static int g_hv_part = 0, g_hv_turns = 0;              /* mode 5: the three parts in turn, HV_TURNS pictures each */
+static int g_hv_part = 0, g_hv_turns = 0;              /* mode 5: the four parts in turn, HV_TURNS pictures each */
 static int g_hv_pos = 0; static unsigned g_hv_shown = 0, g_hv_bad0 = 0; static long g_hv_at = 0, g_hv_rest = 0;
 static volatile int g_hv_state = 0;                    /* 0 nothing, 1 the thread works, 2 a picture is ready, 3 none could be read */
 static HvWork g_hv_work;
 static int g_hv_saved = 0, g_hv_seq = 0;
-/* Mode 6, once per session, then mode 5: dots in each of BMW's areas, the picture twice as large in both frames, the
- * remaining colours. Each stays HV_LOOK_MS. */
-enum { HV_LOOK_MS = 8000, HV_LOOKS = 9 };
+/* Mode 6, once per session, then mode 7: dots in BMW's areas, one after the other. Each stays HV_LOOK_MS. The first one is an
+ * arrow area in use: if its dots show, the way of looking works. Frame 1's own area (1) took neither dots nor a picture
+ * (F30, 25 Dec 2026). */
+enum { HV_LOOK_MS = 7000, HV_LOOKS = 9 };
 static int g_hv_look = 0, g_hv_drawn = 0; static long g_hv_none = 0;
-struct HvLook { unsigned area, second; int what, first; };   /* what: 0 dots, 1 the picture, 2 colours; first: in frame 1 */
+struct HvLook { unsigned area, second, frame; int what; };   /* what: 0 dots, 1 the picture twice as large */
 static HvLook hv_look(int i) {
-    const HudAreas &f = g_hud_frames[0];
-    HvLook l[HV_LOOKS] = {{HUD_AREA, 0, 0, 0}, {HUD_AREA, 0, 1, 0}, {f.area, 0, 0, 1}, {f.area, 0, 1, 1}, {f.a, f.b, 0, 1},
-                          {g_hud_pair[0], g_hud_pair[1], 0, 1}, {f.la, f.lb, 0, 1}, {f.street, 0, 0, 1}, {HUD_BUF_A, 0, 2, 0}};
-    if (l[i].first && (!f.area || f.area == HUD_AREA)) l[i].area = 0;
+    const HudAreas &f = g_hud_frames[0], &g = g_hud_frames[1];
+    HvLook l[HV_LOOKS] = {{f.a, f.b, f.area, 0}, {g.area, 0, g.area, 0}, {g.area, 0, g.area, 1}, {g.a, g.b, g.area, 0},
+                          {g_hud_pair[0], g_hud_pair[1], f.area, 0}, {f.la, f.lb, f.area, 0}, {f.street, 0, f.area, 0},
+                          {f.bar, 0, f.area, 0}, {f.dist, 0, f.area, 0}};
+    if (!l[i].frame) l[i].area = 0;
     return l[i];
 }
+static void hv_frame(HudQueue* q, unsigned to) {               /* the other frame off, this one on */
+    unsigned a = g_hud_frames[0].area, b = g_hud_frames[1].area, from = to == a ? b : a;
+    if (from && from != to) hud_switch(q, from, to);
+    hud_show(q, to, 1);
+}
 static void hv_look_clear(HudQueue* q, const HvLook& l, int bmw = 0) {
-    if (!l.area || l.what == 2) return;
+    if (!l.area) return;
     hud_clear(q, l.area);
     if (l.second && !bmw) { hud_show(q, l.area, 0); hud_show(q, l.second, 1); }     /* as BMW starts with its arrow areas */
 }
 static void hv_look_all_clear(HudQueue* q, int bmw) {      /* bmw: it guides now, only our items go */
     for (int i = 0; i < HV_LOOKS; ++i) hv_look_clear(q, hv_look(i), bmw);
-    if (!bmw && g_hud_frames[0].area && g_hud_frames[0].area != HUD_AREA) hud_show(q, g_hud_frames[0].area, 0);
+    for (int i = 0; !bmw && i < 2; ++i) if (g_hud_frames[i].area && g_hud_frames[i].area != HUD_AREA) hud_show(q, g_hud_frames[i].area, 0);
 }
 static void* hv_thread(void*) {
-    static const HvCrop part[3] = {{0, 0, 1280, 480}, {120, 0, 720, 480}, {805, 0, 475, 240}};
+    static const HvCrop part[4] = {{0, 0, 1280, 480}, {120, 0, 720, 480}, {805, 0, 475, 240}, {448, 123, 480, 229}};   /* the last: around the own position */
     unsigned char* p = (unsigned char*)malloc(HV_STRIDE * HV_LINES);
     int ok = p && l1_peek(p, HV_SKIP) == 0;
     if (ok && g_logs && g_hv_saved < 6 && g_hv_seq++ % 8 == 3) {      /* some pictures for the logs: 240 lines of 2560 bytes */
@@ -5309,17 +5316,16 @@ static void hv_read() {
         if (*s < '0' || *s > '9') break;
         for (v[i] = 0; *s >= '0' && *s <= '9' && v[i] < 1000; ++s) v[i] = v[i] * 10 + (*s - '0');
     }
-    if (v[0] < 1 || v[0] > 6 || v[1] > 19 || v[2] > 19) { clog("hud view: off, hudview.on is not understood"); return; }
+    if (v[0] < 1 || v[0] > 7 || v[1] > 19 || v[2] > 19) { clog("hud view: off, hudview.on is not understood"); return; }
     g_hv_mode = v[0]; g_hv_ink.white = v[1]; g_hv_ink.red = v[2]; g_hv_most = v[3] < 16 ? 16 : v[3] > HV_MAX_RECT ? (int)HV_MAX_RECT : v[3];
-    g_hv_part = g_hv_mode >= 2 && g_hv_mode <= 4 ? g_hv_mode - 2 : 0; g_hv_turns = 0; g_hv_look = 0; g_hv_saved = g_hv_seq = 0;
+    g_hv_part = g_hv_mode >= 2 && g_hv_mode <= 4 ? g_hv_mode - 2 : g_hv_mode == 7 ? 3 : 0; g_hv_turns = 0; g_hv_look = 0; g_hv_saved = g_hv_seq = 0;
     clog_val("hud view: on, mode", g_hv_mode);
 }
 static void hv_look_start(HudQueue* q, const HvLook& l) {
-    unsigned one = g_hud_frames[0].area, two = HUD_AREA;
-    clog_val("hud view: looking at area", (int)l.area); clog_val("  0 dots 1 picture 2 colours", l.what);
-    if (one && one != two) { hud_switch(q, l.first ? two : one, l.first ? one : two); hud_show(q, l.first ? one : two, 1); }
+    clog_val("hud view: looking at area", (int)l.area); clog_val("  0 dots 1 picture", l.what);
+    hv_frame(q, l.frame);
     if (l.second) hud_show(q, l.second, 0);
-    if (l.what != 2) hud_show(q, l.area, 1);
+    hud_show(q, l.area, 1);
 }
 /* HMI thread, from hud_tick when the arrows have nothing to show. 1: the area is ours in this tick. */
 static int hv_tick(long now, int guides) {
@@ -5342,14 +5348,13 @@ static int hv_tick(long now, int guides) {
             if (g_hv_mode == 1) { if (!g_hv_pos) { hv_palette(&g_hud_q, g_hv_shown, next); g_hv_shown = next; g_hv_pos = 1; } }
             else if (g_hv_mode == 6 && g_hv_drawn) {
                 hv_look_clear(&g_hud_q, hv_look(g_hv_look)); g_hv_drawn = 0; g_hv_pos = 0;
-                if (++g_hv_look >= HV_LOOKS) { g_hv_mode = 5; clog("hud view: the areas are done, now the picture"); }
+                if (++g_hv_look >= HV_LOOKS) { g_hv_mode = 7; g_hv_part = 3; g_hv_shown = HUD_BUF_B; hv_frame(&g_hud_q, HUD_AREA); clog("hud view: the areas are done, now the picture"); }
             }
             else if (g_hv_mode == 6 && !hv_look(g_hv_look).area) { g_hv_drawn = 1; clog_val("hud view: no such area, step", g_hv_look); }
             else if (g_hv_mode == 6 && hv_look(g_hv_look).what != 1) {
                 HvLook l = hv_look(g_hv_look);
                 if (!g_hv_pos) hv_look_start(&g_hud_q, l);
-                if (l.what == 2) { hv_palette_rest(&g_hud_q, g_hv_shown, next); g_hv_shown = next; g_hv_drawn = 1; }
-                else if (!hv_dots(&g_hud_q, l.area, &g_hv_pos, HV_ROOM)) g_hv_drawn = 1;
+                if (!hv_dots(&g_hud_q, l.area, &g_hv_pos, HV_ROOM)) g_hv_drawn = 1;
                 g_hv_rest = g_hv_drawn ? now + HV_LOOK_MS : 0;
             }
             else if (g_hv_state == 0) { g_hv_state = 1; if (spawn(&hv_thread) != 0) g_hv_state = 3; }
@@ -5368,7 +5373,7 @@ static int hv_tick(long now, int guides) {
                 if (!hv_send(&g_hud_q, &g_hv_work, g_hv_ink, g_hv_shown, next, &g_hv_pos, HV_ROOM)) {
                     static int told = 0; if (g_logs && told < 20) { ++told; clog_val("hud view: a picture sent, rectangles", g_hv_work.n); }
                     g_hv_shown = next; g_hv_pos = 0; g_hv_state = 0; g_hv_rest = now;
-                    if (g_hv_mode == 5 && ++g_hv_turns >= HV_TURNS) { g_hv_turns = 0; g_hv_part = (g_hv_part + 1) % 3; }
+                    if (g_hv_mode == 5 && ++g_hv_turns >= HV_TURNS) { g_hv_turns = 0; g_hv_part = (g_hv_part + 1) % 4; }
                 }
             }
         }

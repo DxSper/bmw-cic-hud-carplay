@@ -33,7 +33,7 @@ static long T = 1000; static int most;
 static int run(long ms, int guides) { int s0 = sent; for (long e = T + ms; T < e; T += 50) { if (g_speed_cm_s >= 0) g_speed_ms = T; int b = sent; hv_tick(T, guides); if (sent - b > most) most = sent - b; } return sent - s0; }
 int main(int c, char** v) {
     FILE* f = fopen(v[1], "rb"); if (!f || fread(pic, 1, sizeof pic, f) != sizeof pic) return 3; fclose(f);
-    HudAreas a = {1,3,7,4,5,4,63,63,0,31,2,0,0,6,1}; g_hud_at = a; HudAreas o = {21,23,24,25,26,4,63,63,1,31,22,29,30,20,1}; g_hud_frames[0] = o; g_hud_frames[1] = a;
+    HudAreas a = {1,3,7,4,5,4,63,63,0,31,2,0,0,6,1}; g_hud_at = a; HudAreas o = {21,23,24,25,26,4,63,63,1,31,22,29,30,20,1}; g_hud_frames[0] = a; g_hud_frames[1] = o; if (c > 2) g_hud_at = o; else { g_hud_frames[0].street = 22; g_hud_frames[0].la = 29; g_hud_frames[0].lb = 30; g_hud_frames[0].bar = 20; }
 #define PART(name) fclose(out); out = fopen(name, "wb")
     out = fopen("mid.bin", "wb"); hv_read();
     if (g_hv_mode == 6) for (int i = 0; i < 12; ++i) {      /* taken away in the middle of looking at the areas */
@@ -56,17 +56,20 @@ bad = 0; pic = str((here / "testpic.uyvy").resolve())
 with tempfile.TemporaryDirectory() as t:
     (Path(t) / "t.cpp").write_text(STUB + s[a:b] + MAIN, encoding="utf-8")
     exe = Path(t) / "t.exe"; subprocess.run(["g++", "-O1", "-w", "-I" + str(src), str(Path(t) / "t.cpp"), "-o", str(exe)], check=True)
-    for conf in ("1 7 8 120", "2 7 8 120", "3 7 8 400", "4 7 8 400", "5 7 8 120", "6 7 8 120"):
+    for conf in ("1 7 8 120", "2 7 8 120", "3 7 8 400", "4 7 8 400", "5 7 8 120", "6 7 8 160", "6 7 8 160 frame 2", "7 7 8 160"):
         (Path(t) / "hudview.on").write_bytes(conf.encode() + b"\n")
-        o = subprocess.run([str(exe), pic], cwd=t, capture_output=True, text=True, check=True).stdout
+        o = subprocess.run([str(exe), pic] + ["2"] * ("frame" in conf), cwd=t, capture_output=True, text=True, check=True).stdout
         print("==", conf); print("\n".join("  " + l for l in o.splitlines() if not l.startswith("log")))
         bad += len(re.findall(r"CHECK \S+ 0", o))
         if conf[0] == "6": print("\n".join("  " + l for l in o.splitlines() if "looking" in l or "areas are" in l)); bad += "areas are done" not in o
         for i in range(12 if conf[0] == "6" else 0):
-            h = VHud(); h.feed((Path(t) / f"mid{i}.bin").read_bytes()); left = {x: len(v) for x, v in h.items.items() if v}
+            h = VHud(); h.feed((Path(t) / f"mid{i}.bin").read_bytes()); left = {x: len(v) for x, v in h.items.items() if v and not (i & 1 and x in ((25, 26) if "frame" in conf else h.ARROW))}   # BMW's own arrow areas are its
+            h.errors = [e for e in h.errors if e != "outside"]                       # the dots go past an area's end on purpose
             if left or h.errors: print("  left in the middle", i, left, h.errors[:2]); bad += 1
-        h = VHud(); h.feed((Path(t) / "show.bin").read_bytes()); im = h.shown[-1][1]
-        if conf[0] == "5": pics = {i.tobytes() for _, i in h.shown}; print("  different views", len(pics)); bad += len(pics) != 3
+        h = VHud(); h.ARROW = (25, 26) if "frame" in conf else h.ARROW; h.feed((Path(t) / "show.bin").read_bytes())
+        if conf[0] == "6": h.errors = [e for e in h.errors if e != "outside"]
+        im = h.shown[-1][1]
+        if conf[0] == "5": pics = {i.tobytes() for _, i in h.shown}; print("  different views", len(pics)); bad += len(pics) != 4
         low = max((q[1] for x in h.ARROW for p, _ in h.items[x].values() for q in p), default=0); bad += conf[0] != "1" and low > 76
         lit = sum(im.resize((126, 126), 0).convert("L").histogram()[1:]); size = (Path(t) / "show.bin").stat().st_size
         h.feed((Path(t) / "gone.bin").read_bytes()); left = any(h.vis.get(x) and h.items[x] for x in h.items)

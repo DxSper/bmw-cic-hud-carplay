@@ -19,9 +19,9 @@ The test card before it, which gave the colours and the visible part:
 What that photo and one of a straight arrow say:
 
 - One area can hold several colours. Drawn in rows of five from 0: **7 is white, 8 is red**, 2 to 6 and 11 are oranges
-  (3 is darker). 0, 1, 9, 10, 12, 13 and 14 gave no light.
+  (3 is darker). all others (0, 1, 9, 10, 12 to 19) gave no light.
 - **Only lines down to about 76 of the 126 show.** Colour 11's square (64 to 84) and the arrow's stem (40 to 107) are both
-  cut there. Colours 15 to 19 lie below it and are still unknown. Above line 16 nothing was tried.
+  cut there. Above line 16 nothing was tried.
 - So the picture goes into lines 16 to 76. The stock turn arrows lose their lower part on this car, too.
 
 The encoder alone was run in an emulated CIC (QNX 6.3.2, SH7785) and gave the same bytes as on a PC. The
@@ -40,7 +40,8 @@ drawing commands over MOST to function block `0x82`. `src/plugin/hud_view.h` the
 
 A picture is about 4 to 13 KB. At 7 KB/s (measured by others on an NBT car, not on a CIC) that is 0.6 to 2 s per
 picture: a slow, simplified view, not video. The plugin sends at about half that speed. In the F30
-a new picture came every 2 to 5 seconds, without a refusal in the log.
+a new picture came every 2 to 5 seconds, without a refusal in the log (10 commands at a time; now 20, not timed in a car yet).
+Area 1, the frame around BMW's navigation areas there, showed neither dots nor the picture. The other areas are still to be tried.
 
 ## Try it on a PC
 
@@ -60,7 +61,7 @@ the phone, a cluster that refuses.
 
 | Field | Meaning | Default |
 |---|---|---|
-| mode | 1 colour test card, 2 whole picture, 3 map, 4 next-turn card, 5 these three in turn, 6 looks once at each area BMW's navigation has (dots every 40 units, red at multiples of 200, and the area's number), then as 5 | 1 |
+| mode | 1 colour test card, 2 whole picture, 3 map, 4 next-turn card, 5 these and 7 in turn, 6 looks once at BMW's navigation areas (dots every 40 units, red at multiples of 200, and the area's number), then as 7, 7 close-up around the own position | 1 |
 | white, red | the terminal's colour numbers, 0 to 19 | 7 8 |
 | most | rectangles per picture, 16 to 400 | 120 |
 

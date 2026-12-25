@@ -10,9 +10,9 @@
 enum { HV_SIDE = 126, HV_TOP = 16, HV_HIGH = 60, HV_MAX_RECT = 400 };
 struct HvCrop { int x, y, w, h; };                      /* the part of the 1280 x 480 picture */
 struct HvRect { unsigned char x, y, w, h, red; };
-/* The terminal's colour numbers (0 .. 19) for white and red: 7 and 8 on an F30 (hv_palette, 25 Dec 2026); 2 .. 6 and 11 are oranges. */
+/* The terminal's colour numbers (0 .. 19) for white and red: 7 and 8 on an F30 (hv_palette, 25 Dec 2026); 2 .. 6 and 11 are oranges, the others stay dark. */
 struct HvInk { int white, red; };
-struct HvWork { unsigned char lum[HV_SIDE * HV_SIDE], cr[HV_SIDE * HV_SIDE], lit[HV_SIDE * HV_SIDE]; unsigned char a[HV_SIDE * HV_SIDE], b[HV_SIDE * HV_SIDE];
+struct HvWork { unsigned char lum[HV_SIDE * HV_SIDE], cr[HV_SIDE * HV_SIDE], cb[HV_SIDE * HV_SIDE], lit[HV_SIDE * HV_SIDE]; unsigned char a[HV_SIDE * HV_SIDE], b[HV_SIDE * HV_SIDE];
                 HvRect r[HV_MAX_RECT]; int n, w, h, lost; };
 /* The part, with its shape kept, as large as the part that shows allows: mean brightness of each cell. UYVY: Y at the odd bytes. */
 static void hv_scale(HvWork* k, const unsigned char* uyvy, int stride, HvCrop c, int every = 1) {   /* every: only each n-th line is there */
@@ -20,9 +20,9 @@ static void hv_scale(HvWork* k, const unsigned char* uyvy, int stride, HvCrop c,
     if (k->h > HV_HIGH) { k->h = HV_HIGH; k->w = HV_HIGH * c.w / c.h; }
     for (int y = 0; y < k->h; ++y) for (int x = 0; x < k->w; ++x) {
         int x0 = c.x + x * c.w / k->w, x1 = c.x + (x + 1) * c.w / k->w, y0 = c.y + y * c.h / k->h, y1 = c.y + (y + 1) * c.h / k->h;
-        unsigned s = 0, n = 0; int most = 0;
-        for (int v = y0 + (every - y0 % every) % every; v < y1; v += every) { const unsigned char* p = uyvy + v * stride; for (int u = x0; u < x1; ++u) { s += p[2 * u + 1]; ++n; if (p[(u & ~1) * 2 + 2] > most) most = p[(u & ~1) * 2 + 2]; } }
-        k->cr[y * HV_SIDE + x] = (unsigned char)most;
+        unsigned s = 0, n = 0, blue = 0; int most = 0;
+        for (int v = y0 + (every - y0 % every) % every; v < y1; v += every) { const unsigned char* p = uyvy + v * stride; for (int u = x0; u < x1; ++u) { s += p[2 * u + 1]; blue += p[(u & ~1) * 2]; ++n; if (p[(u & ~1) * 2 + 2] > most) most = p[(u & ~1) * 2 + 2]; } }
+        k->cr[y * HV_SIDE + x] = (unsigned char)most; k->cb[y * HV_SIDE + x] = (unsigned char)(n ? blue / n : 0);
         k->lum[y * HV_SIDE + x] = (unsigned char)(n ? s / n : 0);
     }
 }
@@ -39,17 +39,25 @@ static void hv_reach(const HvWork* k, const unsigned char* from, unsigned char* 
     }
 }
 /* Lit: the strokes (letters, roads, icons) narrower than 2 * reach + 1: dark ones on a bright picture, bright ones on a dark
- * one. The background stays off, it would light the whole windscreen. */
+ * one. (Both on a bright one was tried with real pictures: labels and icons became blobs.) What is much bluer than the
+ * picture as a whole (the own position, the route) or redder is filled. The background stays off, it would light the whole
+ * windscreen. */
 static void hv_lit(HvWork* k, int reach, int least) {
-    unsigned s = 0, r = 0; int bright, red;
-    for (int y = 0; y < k->h; ++y) for (int x = 0; x < k->w; ++x) { s += k->lum[y * HV_SIDE + x]; r += k->cr[y * HV_SIDE + x]; }
-    red = r / (unsigned)(k->w * k->h) + 48;              /* clearly redder than the picture as a whole */
-    bright = s / (unsigned)(k->w * k->h) >= 100;
+    unsigned s = 0, r = 0, u = 0, all = k->w * k->h; int bright, red, blue;
+    for (int y = 0; y < k->h; ++y) for (int x = 0; x < k->w; ++x) { int i = y * HV_SIDE + x; s += k->lum[i]; r += k->cr[i]; u += k->cb[i]; }
+    red = r / all + 48; blue = u / all + 50; bright = s / all >= 100;
     hv_reach(k, k->lum, k->a, k->b, reach, bright);
     hv_reach(k, k->a, k->lit, k->b, reach, !bright);
     for (int y = 0; y < k->h; ++y) for (int x = 0; x < k->w; ++x) {
         int i = y * HV_SIDE + x, d = k->lit[i] - k->lum[i];
-        k->lit[i] = (unsigned char)(k->cr[i] > red ? 2 : (bright ? d : -d) > least);
+        k->lit[i] = (unsigned char)(k->cr[i] > red ? 2 : k->cb[i] > blue || (bright ? d : -d) > least);
+    }
+    /* specks: a lit cell with fewer than two lit ones around it */
+    for (unsigned i = 0; i < sizeof k->a; ++i) k->a[i] = k->lit[i];
+    for (int y = 0; y < k->h; ++y) for (int x = 0; x < k->w; ++x) {
+        int n = 0;
+        for (int v = y - 1; v <= y + 1; ++v) for (int t = x - 1; t <= x + 1; ++t) if (v >= 0 && t >= 0 && v < k->h && t < k->w) n += k->a[v * HV_SIDE + t] != 0;
+        if (n < 3) k->lit[y * HV_SIDE + x] = 0;
     }
 }
 /* Into rectangles: the larger of "wide first" and "tall first" at each corner; past `most` the smallest are left out. */
@@ -96,7 +104,7 @@ static int hv_send(HudQueue* q, const HvWork* k, HvInk ink, unsigned shown, unsi
 /* ---- mode 6: what do BMW's other areas take, and how large are they? ----
  * Dots of 6 x 6 each 40 units, red where x or y is a multiple of 200, so that a photograph gives an area's size and place;
  * the area's number twice between them. The small coordinates come first. In pieces like hv_send. */
-enum { HV_DOTS_X = 16, HV_DOTS_Y = 10 };
+enum { HV_DOTS_X = 11, HV_DOTS_Y = 7 };
 static int hv_dots(HudQueue* q, unsigned area, int* pos, int room) {
     if (*pos == 0) {
         static HudPicture d; d.n = 0; hud_number(&d, 60, 60, (int)area % 100); hud_number(&d, 140, 20, (int)area % 100);
@@ -121,13 +129,6 @@ static int hv_twice(HudQueue* q, const HvWork* k, HvInk ink, unsigned area, int*
         hv_box(q, area, *pos + 1, 2 * r.x, 2 * r.y, 2 * (r.x + r.w), 2 * (r.y + r.h)); room -= 2;
     }
     return 0;
-}
-/* The colours not seen yet (below the visible lines on the first card) and the dark ones again, inside lines 16 .. 76. */
-static void hv_palette_rest(HudQueue* q, unsigned shown, unsigned next) {
-    static const unsigned char c[15] = {15, 16, 17, 18, 19, 12, 13, 14, 9, 10, 0, 1, 7, 8, 4};
-    hud_clear(q, next);
-    for (int i = 0; i < 15; ++i) { int x = 4 + i % 5 * 24, y = 16 + i / 5 * 20; hud_u8(hud_cmd(q, 0x21b, next), c[i]); hv_box(q, next, i + 1, x, y, x + 20, y + 17); }
-    hud_switch(q, shown, next); hud_clear(q, shown);
 }
 /* A test card: the 20 colour numbers as squares, 0 .. 4 in the top row, 15 .. 19 in the bottom one. 43 commands. */
 static void hv_palette(HudQueue* q, unsigned shown, unsigned next) {
