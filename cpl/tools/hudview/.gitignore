@@ -3,3 +3,4 @@ testpic.uyvy
 *.bin
 *.exe
 encode
+*.bin.png

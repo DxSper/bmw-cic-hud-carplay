@@ -5324,7 +5324,7 @@ static int hv_tick(long now, int guides) {
 static void hud_tick(long now) {
     if (g_hud_unfound && g_hud_look == 2 && g_hud_retries < HUD_RETRIES && (!g_hud_retry_ms || now - g_hud_retry_ms >= HUD_RETRY_MS)) {
         struct cpl_guidance rg;
-        if (g_cp_busy && g_cp_busy() && cicplay_guidance(&rg) && rg.active) {
+        if (g_cp_busy && g_cp_busy() && (g_hv_mode || (cicplay_guidance(&rg) && rg.active))) {
             g_hud_retry_ms = now | 1; ++g_hud_retries;
             g_hud_look = 1; if (spawn(&hud_look_thread) != 0) g_hud_look = 2;
         }

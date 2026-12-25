@@ -3,8 +3,8 @@
 Goal: show CarPlay on the windshield head-up display of a BMW with CIC and a factory HUD (first target: F30).
 
 **Status: never shown on a real windshield.** It works on the virtual HUD below, which is a model with assumptions.
-The encoder alone was run in an emulated CIC (QNX 6.3.2, SH7785) and gave the same bytes as on a PC. The plugin with it
-compiles, but has not been run in a car or in an emulated CIC.
+The encoder alone was run in an emulated CIC (QNX 6.3.2, SH7785) and gave the same bytes as on a PC. The
+plugin's library loads there too, but its HUD code has only run on a PC, with a simulated car (`plugin_test.py`).
 
 ![Output of the virtual HUD](virtual-hud.png)
 
@@ -28,6 +28,9 @@ Needs Python 3 with Pillow 10.1 or later, and a C++ compiler. From this director
     g++ -O2 -w -I../../src/plugin hudview_encode.cpp -o encode
     ./encode testpic.uyvy out.bin 400 0 0 1280 480 120 0 720 480 805 0 475 240
     python show.py out.bin virtual-hud.png
+
+`python plugin_test.py` (needs `g++`) runs the plugin's own code with a simulated car: standing, moving, guidance by BMW or
+the phone, a cluster that refuses.
 
 ## The switch
 
