@@ -14,6 +14,8 @@ STUB = r'''
 #include <unistd.h>
 #include "hud_view.h"
 #define CPL_HUDVIEW_ON "hudview.on"
+#define CPL_LOGDIR "."
+static HudAreas g_hud_frames[2]; static unsigned g_hud_pair[2] = {27, 28};
 static int g_hv_mode = 0, g_hv_on = 0, g_hud_ok = 1, g_logs = 1, bmw = 0, session = 1, frames = 0; static unsigned g_hud_bad = 0, g_hud_bad_fkt = 0;
 static int g_speed_cm_s = 0; static long g_speed_ms = 0; static HudQueue g_hud_q; static int busy() { return session; }
 static int (*g_cp_busy)() = busy; static unsigned char pic[2560 * 480]; static FILE* out; static int sent, no_pic;
@@ -31,9 +33,14 @@ static long T = 1000; static int most;
 static int run(long ms, int guides) { int s0 = sent; for (long e = T + ms; T < e; T += 50) { if (g_speed_cm_s >= 0) g_speed_ms = T; int b = sent; hv_tick(T, guides); if (sent - b > most) most = sent - b; } return sent - s0; }
 int main(int c, char** v) {
     FILE* f = fopen(v[1], "rb"); if (!f || fread(pic, 1, sizeof pic, f) != sizeof pic) return 3; fclose(f);
-    HudAreas a = {1,3,7,4,5,4,63,63,0,31,2,0,0,6,1}; g_hud_at = a;
+    HudAreas a = {1,3,7,4,5,4,63,63,0,31,2,0,0,6,1}; g_hud_at = a; HudAreas o = {21,23,24,25,26,4,63,63,1,31,22,29,30,20,1}; g_hud_frames[0] = o; g_hud_frames[1] = a;
 #define PART(name) fclose(out); out = fopen(name, "wb")
-    out = fopen("show.bin", "wb"); hv_read(); int n = run(g_hv_mode == 5 ? 60000 : 15000, 0); printf("CHECK shows %d\n", n > 0);
+    out = fopen("mid.bin", "wb"); hv_read();
+    if (g_hv_mode == 6) for (int i = 0; i < 12; ++i) {      /* taken away in the middle of looking at the areas */
+        run(9000, 0); if (i & 1) bmw = 1; else g_speed_cm_s = 500;
+        run(6000, 0); int quiet = run(3000, 0) == 0 && !g_hv_on; if (!quiet) printf("CHECK taken_away_in_the_middle_%d 0\n", i);
+        bmw = 0; g_speed_cm_s = 0; fclose(out); out = fopen("mid.bin", "ab"); fflush(out); char c[40]; sprintf(c, "mid%d.bin", i); FILE* m = fopen("mid.bin", "rb"); FILE* w = fopen(c, "wb"); int b; while ((b = fgetc(m)) != EOF) fputc(b, w); fclose(m); fclose(w); }
+    fclose(out); hv_read(); out = fopen("show.bin", "wb"); int n = run(g_hv_mode == 6 ? 200000 : g_hv_mode == 5 ? 60000 : 15000, 0); printf("CHECK shows %d\n", n > 0);
     PART("gone.bin"); g_speed_cm_s = 500; n = run(2000, 0); printf("CHECK moving_takes_it_away %d\n", n > 0 && !g_hv_on && run(5000, 0) == 0);
     g_speed_cm_s = -1; printf("CHECK speed_unknown_silent %d\n", run(9000, 0) == 0);
     g_speed_cm_s = 0; printf("CHECK phone_guides_silent %d\n", run(3000, 1) == 0);
@@ -41,7 +48,7 @@ int main(int c, char** v) {
     PART("again.bin"); printf("CHECK comes_back %d\n", run(15000, 0) > 0);
     PART("bmw.bin"); bmw = 1; printf("CHECK bmw_silent %d\n", run(3000, 0) == 0 && !g_hv_on); bmw = 0;
     g_hud_at.native = 0; printf("CHECK small_area_silent %d\n", run(3000, 0) == 0); g_hud_at.native = 1;
-    if (g_hv_mode > 1) { no_pic = 1; run(8000, 0); n = run(5000, 0); printf("CHECK no_picture_silent %d\n", n == 0); no_pic = 0; }
+    if (g_hv_mode > 1) { no_pic = 1; run(12000, 0); n = run(5000, 0); printf("CHECK no_picture_silent %d\n", n == 0); no_pic = 0; }
     run(3000, 0); g_hud_bad += 9; run(6000, 0); printf("CHECK refused_goes_off %d\n", g_hv_mode == 0 && run(5000, 0) == 0 && !g_hv_on);
     printf("CHECK at_most_%d_per_tick %d\n", HV_ROOM, most <= HV_ROOM); fclose(out); return 0; }
 '''
@@ -49,16 +56,20 @@ bad = 0; pic = str((here / "testpic.uyvy").resolve())
 with tempfile.TemporaryDirectory() as t:
     (Path(t) / "t.cpp").write_text(STUB + s[a:b] + MAIN, encoding="utf-8")
     exe = Path(t) / "t.exe"; subprocess.run(["g++", "-O1", "-w", "-I" + str(src), str(Path(t) / "t.cpp"), "-o", str(exe)], check=True)
-    for conf in ("1 7 8 120", "2 7 8 120", "3 7 8 400", "4 7 8 400", "5 7 8 120"):
+    for conf in ("1 7 8 120", "2 7 8 120", "3 7 8 400", "4 7 8 400", "5 7 8 120", "6 7 8 120"):
         (Path(t) / "hudview.on").write_bytes(conf.encode() + b"\n")
         o = subprocess.run([str(exe), pic], cwd=t, capture_output=True, text=True, check=True).stdout
         print("==", conf); print("\n".join("  " + l for l in o.splitlines() if not l.startswith("log")))
         bad += len(re.findall(r"CHECK \S+ 0", o))
+        if conf[0] == "6": print("\n".join("  " + l for l in o.splitlines() if "looking" in l or "areas are" in l)); bad += "areas are done" not in o
+        for i in range(12 if conf[0] == "6" else 0):
+            h = VHud(); h.feed((Path(t) / f"mid{i}.bin").read_bytes()); left = {x: len(v) for x, v in h.items.items() if v}
+            if left or h.errors: print("  left in the middle", i, left, h.errors[:2]); bad += 1
         h = VHud(); h.feed((Path(t) / "show.bin").read_bytes()); im = h.shown[-1][1]
         if conf[0] == "5": pics = {i.tobytes() for _, i in h.shown}; print("  different views", len(pics)); bad += len(pics) != 3
         low = max((q[1] for x in h.ARROW for p, _ in h.items[x].values() for q in p), default=0); bad += conf[0] != "1" and low > 76
         lit = sum(im.resize((126, 126), 0).convert("L").histogram()[1:]); size = (Path(t) / "show.bin").stat().st_size
-        h.feed((Path(t) / "gone.bin").read_bytes()); left = any(h.vis.get(x) and h.items[x] for x in h.ARROW)
+        h.feed((Path(t) / "gone.bin").read_bytes()); left = any(h.vis.get(x) and h.items[x] for x in h.items)
         print("  pictures", len(h.shown), "lit cells", lit, "bytes/s", size // (60 if conf[0] == "5" else 15), "lowest line", low, "errors", h.errors[:3], "left after moving", left)
         bad += bool(h.errors) + (lit == 0) + left; im.save(here / ("plugin-mode%s.bin.png" % conf[0]))
 print("FAILED" if bad else "ALL OK", bad); sys.exit(bool(bad))

@@ -55,7 +55,7 @@ the phone, a cluster that refuses.
 
 | Field | Meaning | Default |
 |---|---|---|
-| mode | 1 colour test card, 2 whole picture, 3 map, 4 next-turn card, 5 these three in turn | 1 |
+| mode | 1 colour test card, 2 whole picture, 3 map, 4 next-turn card, 5 these three in turn, 6 looks once at each area BMW's navigation has (dots every 40 units, red at multiples of 200, and the area's number), then as 5 | 1 |
 | white, red | the terminal's colour numbers, 0 to 19 | 7 8 |
 | most | rectangles per picture, 16 to 400 | 120 |
 

@@ -25,10 +25,10 @@ class VHud:
             if b in s.ARROW: s.shown.append((s.t,s.picture()))
         elif f==0x21d:
             it,k,n=struct.unpack(">HBB",d[:4])
-            if a not in s.items or k not in(2,3) or len(d)!=4+4*n: s.errors.append("polygon"); return
+            if k not in(2,3) or len(d)!=4+4*n: s.errors.append("polygon"); return
             v=struct.unpack(">%dH"%(2*n),d[4:]); p=list(zip(v[::2],v[1::2]))
-            if max(v)>s.SIZE: s.errors.append("outside"); return
-            s.items[a][it]=(p,s.col.get(a))
+            if a in s.ARROW and max(v)>s.SIZE: s.errors.append("outside"); return
+            s.items.setdefault(a,{})[it]=(p,s.col.get(a))
         else: s.errors.append("function %x"%f)
     def picture(s,z=6):
         im=Image.new("RGB",(s.SIZE*z,s.SIZE*z)); D=ImageDraw.Draw(im)

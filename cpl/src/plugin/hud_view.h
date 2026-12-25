@@ -43,7 +43,7 @@ static void hv_reach(const HvWork* k, const unsigned char* from, unsigned char* 
 static void hv_lit(HvWork* k, int reach, int least) {
     unsigned s = 0, r = 0; int bright, red;
     for (int y = 0; y < k->h; ++y) for (int x = 0; x < k->w; ++x) { s += k->lum[y * HV_SIDE + x]; r += k->cr[y * HV_SIDE + x]; }
-    red = r / (unsigned)(k->w * k->h) + 16;              /* clearly redder than the picture as a whole */
+    red = r / (unsigned)(k->w * k->h) + 48;              /* clearly redder than the picture as a whole */
     bright = s / (unsigned)(k->w * k->h) >= 100;
     hv_reach(k, k->lum, k->a, k->b, reach, bright);
     hv_reach(k, k->a, k->lit, k->b, reach, !bright);
@@ -92,6 +92,42 @@ static int hv_send(HudQueue* q, const HvWork* k, HvInk ink, unsigned shown, unsi
     if (room < 2) return 1;
     hud_switch(q, shown, next); hud_clear(q, shown);
     return 0;
+}
+/* ---- mode 6: what do BMW's other areas take, and how large are they? ----
+ * Dots of 6 x 6 each 40 units, red where x or y is a multiple of 200, so that a photograph gives an area's size and place;
+ * the area's number twice between them. The small coordinates come first. In pieces like hv_send. */
+enum { HV_DOTS_X = 16, HV_DOTS_Y = 10 };
+static int hv_dots(HudQueue* q, unsigned area, int* pos, int room) {
+    if (*pos == 0) {
+        static HudPicture d; d.n = 0; hud_number(&d, 60, 60, (int)area % 100); hud_number(&d, 140, 20, (int)area % 100);
+        hud_clear(q, area); hud_u8(hud_cmd(q, 0x21b, area), 4);
+        for (int i = 0; i < d.n; ++i) hv_box(q, area, 200 + i, d.p[i].xy[0], d.p[i].xy[1], d.p[i].xy[4], d.p[i].xy[5]);
+        *pos = 1; return 1;
+    }
+    for (; *pos <= HV_DOTS_X * HV_DOTS_Y; ++*pos) {
+        if (room < 2) return 1;
+        int i = *pos - 1, x = i % HV_DOTS_X * 40, y = i / HV_DOTS_X * 40;
+        hud_u8(hud_cmd(q, 0x21b, area), x % 200 && y % 200 ? 7 : 8); hv_box(q, area, i + 1, x, y, x + 6, y + 6); room -= 2;
+    }
+    return 0;
+}
+/* The picture twice as large, straight into an area that has no second buffer. */
+static int hv_twice(HudQueue* q, const HvWork* k, HvInk ink, unsigned area, int* pos, int room) {
+    if (*pos == 0) { hud_clear(q, area); --room; }
+    for (; *pos < k->n; ++*pos) {
+        if (room < 2) return 1;
+        const HvRect& r = k->r[*pos];
+        hud_u8(hud_cmd(q, 0x21b, area), r.red ? ink.red : ink.white);
+        hv_box(q, area, *pos + 1, 2 * r.x, 2 * r.y, 2 * (r.x + r.w), 2 * (r.y + r.h)); room -= 2;
+    }
+    return 0;
+}
+/* The colours not seen yet (below the visible lines on the first card) and the dark ones again, inside lines 16 .. 76. */
+static void hv_palette_rest(HudQueue* q, unsigned shown, unsigned next) {
+    static const unsigned char c[15] = {15, 16, 17, 18, 19, 12, 13, 14, 9, 10, 0, 1, 7, 8, 4};
+    hud_clear(q, next);
+    for (int i = 0; i < 15; ++i) { int x = 4 + i % 5 * 24, y = 16 + i / 5 * 20; hud_u8(hud_cmd(q, 0x21b, next), c[i]); hv_box(q, next, i + 1, x, y, x + 20, y + 17); }
+    hud_switch(q, shown, next); hud_clear(q, shown);
 }
 /* A test card: the 20 colour numbers as squares, 0 .. 4 in the top row, 15 .. 19 in the bottom one. 43 commands. */
 static void hv_palette(HudQueue* q, unsigned shown, unsigned next) {

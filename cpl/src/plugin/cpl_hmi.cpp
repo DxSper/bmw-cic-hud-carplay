@@ -5003,6 +5003,7 @@ static int g_hud_bar_span = 0, g_hud_bar_m = 0;    /* the distance at which the 
 static int g_hud_street_on = 0; static char g_hud_street[64];   /* arrows-street.on; the road sent (never logged) */
 static int g_hud_lanes_on = 0, g_hud_lane_w = 0, g_hud_lane_h = 0; /* lanes.on; BMW's lane drawer's size */
 static unsigned g_hud_lane_sig = 1;                                /* the lanes in the arrow picture */
+static unsigned g_hud_pair[2] = {0, 0};             /* two areas between the lanes' and frame 2's in BMW's object, use unknown */
 static HudAreas g_hud_own, g_hud_frames[2];        /* the frame for the guidance; both as read */
 static int g_hud_test = 0;                         /* 0 none, 1 to do, 2 on */
 static long g_hud_test_at = 0;
@@ -5090,6 +5091,7 @@ static void* hud_look_thread(void*) {
         g_hud_frames[i] = g_hud_at; g_hud_frames[i].area = 0;
         if (hud_areas_from(o, i + 1, &g_hud_frames[i]) && i + 1 == frame) own = 1;
     }
+    for (int i = 0; found && i < 2; ++i) { unsigned v = hud_word(o + 3024 + 4 * i); g_hud_pair[i] = v < 100 ? v : 0; }
     if (found && !own && frame == 2 && g_hud_frames[0].area) { frame = 1; own = 1; }
     if (own) g_hud_at = g_hud_frames[frame - 1];
     else {
@@ -5259,10 +5261,38 @@ static int g_hv_part = 0, g_hv_turns = 0;              /* mode 5: the three part
 static int g_hv_pos = 0; static unsigned g_hv_shown = 0, g_hv_bad0 = 0; static long g_hv_at = 0, g_hv_rest = 0;
 static volatile int g_hv_state = 0;                    /* 0 nothing, 1 the thread works, 2 a picture is ready, 3 none could be read */
 static HvWork g_hv_work;
+static int g_hv_saved = 0, g_hv_seq = 0;
+/* Mode 6, once per session, then mode 5: dots in each of BMW's areas, the picture twice as large in both frames, the
+ * remaining colours. Each stays HV_LOOK_MS. */
+enum { HV_LOOK_MS = 8000, HV_LOOKS = 9 };
+static int g_hv_look = 0, g_hv_drawn = 0; static long g_hv_none = 0;
+struct HvLook { unsigned area, second; int what, first; };   /* what: 0 dots, 1 the picture, 2 colours; first: in frame 1 */
+static HvLook hv_look(int i) {
+    const HudAreas &f = g_hud_frames[0];
+    HvLook l[HV_LOOKS] = {{HUD_AREA, 0, 0, 0}, {HUD_AREA, 0, 1, 0}, {f.area, 0, 0, 1}, {f.area, 0, 1, 1}, {f.a, f.b, 0, 1},
+                          {g_hud_pair[0], g_hud_pair[1], 0, 1}, {f.la, f.lb, 0, 1}, {f.street, 0, 0, 1}, {HUD_BUF_A, 0, 2, 0}};
+    if (l[i].first && (!f.area || f.area == HUD_AREA)) l[i].area = 0;
+    return l[i];
+}
+static void hv_look_clear(HudQueue* q, const HvLook& l, int bmw = 0) {
+    if (!l.area || l.what == 2) return;
+    hud_clear(q, l.area);
+    if (l.second && !bmw) { hud_show(q, l.area, 0); hud_show(q, l.second, 1); }     /* as BMW starts with its arrow areas */
+}
+static void hv_look_all_clear(HudQueue* q, int bmw) {      /* bmw: it guides now, only our items go */
+    for (int i = 0; i < HV_LOOKS; ++i) hv_look_clear(q, hv_look(i), bmw);
+    if (!bmw && g_hud_frames[0].area && g_hud_frames[0].area != HUD_AREA) hud_show(q, g_hud_frames[0].area, 0);
+}
 static void* hv_thread(void*) {
     static const HvCrop part[3] = {{0, 0, 1280, 480}, {120, 0, 720, 480}, {805, 0, 475, 240}};
     unsigned char* p = (unsigned char*)malloc(HV_STRIDE * HV_LINES);
     int ok = p && l1_peek(p, HV_SKIP) == 0;
+    if (ok && g_logs && g_hv_saved < 6 && g_hv_seq++ % 8 == 3) {      /* some pictures for the logs: 240 lines of 2560 bytes */
+        char name[] = CPL_LOGDIR "/hudview0.raw"; name[sizeof name - 6] = (char)('0' + g_hv_saved++);
+        int fd = open(name, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        for (int y = 0; fd >= 0 && y < HV_LINES; y += HV_SKIP) if (write(fd, p + y * HV_STRIDE, HV_STRIDE) != HV_STRIDE) break;
+        if (fd >= 0) close(fd);
+    }
     if (ok) { hv_scale(&g_hv_work, p, HV_STRIDE, part[g_hv_part], HV_SKIP); hv_lit(&g_hv_work, 3, 18); hv_cut(&g_hv_work, g_hv_most); }
     free(p);
     __asm__ __volatile__("" : : : "memory");
@@ -5279,10 +5309,17 @@ static void hv_read() {
         if (*s < '0' || *s > '9') break;
         for (v[i] = 0; *s >= '0' && *s <= '9' && v[i] < 1000; ++s) v[i] = v[i] * 10 + (*s - '0');
     }
-    if (v[0] < 1 || v[0] > 5 || v[1] > 19 || v[2] > 19) { clog("hud view: off, hudview.on is not understood"); return; }
+    if (v[0] < 1 || v[0] > 6 || v[1] > 19 || v[2] > 19) { clog("hud view: off, hudview.on is not understood"); return; }
     g_hv_mode = v[0]; g_hv_ink.white = v[1]; g_hv_ink.red = v[2]; g_hv_most = v[3] < 16 ? 16 : v[3] > HV_MAX_RECT ? (int)HV_MAX_RECT : v[3];
-    g_hv_part = g_hv_mode >= 2 && g_hv_mode <= 4 ? g_hv_mode - 2 : 0; g_hv_turns = 0;
+    g_hv_part = g_hv_mode >= 2 && g_hv_mode <= 4 ? g_hv_mode - 2 : 0; g_hv_turns = 0; g_hv_look = 0; g_hv_saved = g_hv_seq = 0;
     clog_val("hud view: on, mode", g_hv_mode);
+}
+static void hv_look_start(HudQueue* q, const HvLook& l) {
+    unsigned one = g_hud_frames[0].area, two = HUD_AREA;
+    clog_val("hud view: looking at area", (int)l.area); clog_val("  0 dots 1 picture 2 colours", l.what);
+    if (one && one != two) { hud_switch(q, l.first ? two : one, l.first ? one : two); hud_show(q, l.first ? one : two, 1); }
+    if (l.second) hud_show(q, l.second, 0);
+    if (l.what != 2) hud_show(q, l.area, 1);
 }
 /* HMI thread, from hud_tick when the arrows have nothing to show. 1: the area is ours in this tick. */
 static int hv_tick(long now, int guides) {
@@ -5291,21 +5328,43 @@ static int hv_tick(long now, int guides) {
     int no = !g_hv_mode ? 1 : guides ? 2 : !g_hud_at.native ? 3 : !(g_cp_busy && g_cp_busy()) ? 4 : !fresh ? 5 : g_speed_cm_s >= 100 ? 6 : hud_bmw() ? 7 : 0;
     if (g_hv_mode && no != why) { why = no; clog_val("hud view: 0 may show, else not: 2 guidance 3 no 126 x 126 area 4 no session 5 speed not known 6 moving 7 BMW", no); }
     if (no && !g_hv_on) return 0;
-    if (no == 7) { g_hv_on = 0; hud_forget(); return 1; }     /* what is there is BMW's now */
+    if (no == 7 && !(g_hv_mode == 6 || g_hv_on == 2)) { g_hv_on = 0; hud_forget(); return 1; }     /* what is there is BMW's now */
     char* fn = hud_proxy();
     if (!fn) { g_hv_on = 0; hud_forget(); return 1; }
     if (no) {                                              /* taken away at once, whatever was still to be sent */
-        if (g_hv_on == 1) { g_hud_q.at = g_hud_q.n = 0; hud_end(&g_hud_q); g_hv_on = 2; }
+        if (g_hv_on == 1) { g_hud_q.at = g_hud_q.n = 0; if (g_hv_mode == 6) hv_look_all_clear(&g_hud_q, no == 7); if (no != 7) hud_end(&g_hud_q); g_hv_on = 2; }
     } else {
         if (g_hv_on == 2 && !g_hud_q.n) g_hv_on = 0;
-        if (!g_hv_on) { if (g_hud_q.n) return 0; hud_begin(&g_hud_q); g_hv_on = 1; g_hv_shown = HUD_BUF_B; g_hv_pos = 0; g_hv_rest = 0; g_hv_bad0 = g_hud_bad; if (g_hv_state != 1) g_hv_state = 0; }
+        if (!g_hv_on) { if (g_hud_q.n) return 0; hud_begin(&g_hud_q); g_hv_on = 1; g_hv_shown = HUD_BUF_B; g_hv_pos = 0; g_hv_rest = 0; g_hv_bad0 = g_hud_bad; if (g_hv_state != 1) g_hv_state = 0; g_hv_drawn = 0; g_hv_none = 0; }
         else if (g_hv_on == 1 && !g_hud_q.n && now - g_hv_rest >= HV_REST_MS) {
             unsigned next = g_hv_shown == HUD_BUF_A ? HUD_BUF_B : HUD_BUF_A;
             if (g_hud_bad - g_hv_bad0 > (unsigned)HV_BAD) { clog_val("hud view: off, the cluster refuses, function", (int)g_hud_bad_fkt); g_hv_mode = 0; return 1; }
             if (g_hv_mode == 1) { if (!g_hv_pos) { hv_palette(&g_hud_q, g_hv_shown, next); g_hv_shown = next; g_hv_pos = 1; } }
+            else if (g_hv_mode == 6 && g_hv_drawn) {
+                hv_look_clear(&g_hud_q, hv_look(g_hv_look)); g_hv_drawn = 0; g_hv_pos = 0;
+                if (++g_hv_look >= HV_LOOKS) { g_hv_mode = 5; clog("hud view: the areas are done, now the picture"); }
+            }
+            else if (g_hv_mode == 6 && !hv_look(g_hv_look).area) { g_hv_drawn = 1; clog_val("hud view: no such area, step", g_hv_look); }
+            else if (g_hv_mode == 6 && hv_look(g_hv_look).what != 1) {
+                HvLook l = hv_look(g_hv_look);
+                if (!g_hv_pos) hv_look_start(&g_hud_q, l);
+                if (l.what == 2) { hv_palette_rest(&g_hud_q, g_hv_shown, next); g_hv_shown = next; g_hv_drawn = 1; }
+                else if (!hv_dots(&g_hud_q, l.area, &g_hv_pos, HV_ROOM)) g_hv_drawn = 1;
+                g_hv_rest = g_hv_drawn ? now + HV_LOOK_MS : 0;
+            }
             else if (g_hv_state == 0) { g_hv_state = 1; if (spawn(&hv_thread) != 0) g_hv_state = 3; }
-            else if (g_hv_state == 3) { g_hv_state = 0; g_hv_rest = now; }
+            else if (g_hv_state == 3) {                    /* CarPlay is not on the screen: its last picture does not stay */
+                g_hv_state = 0; g_hv_rest = now; g_hv_pos = 0;
+                if (!g_hv_none) g_hv_none = now;
+                else if (g_hv_none > 0 && now - g_hv_none >= 2000) { hud_clear(&g_hud_q, g_hv_shown); if (g_hv_mode == 6) { hud_clear(&g_hud_q, hv_look(g_hv_look).area); g_hv_drawn = 1; } g_hv_none = -1; clog("hud view: no picture on the screen, cleared"); }
+            }
+            else if (g_hv_state == 2 && g_hv_mode == 6) {
+                HvLook l = hv_look(g_hv_look); g_hv_none = 0;
+                if (!g_hv_pos) hv_look_start(&g_hud_q, l);
+                if (!hv_twice(&g_hud_q, &g_hv_work, g_hv_ink, l.area, &g_hv_pos, HV_ROOM)) { g_hv_drawn = 1; g_hv_state = 0; g_hv_rest = now + HV_LOOK_MS; }
+            }
             else if (g_hv_state == 2) {
+                g_hv_none = 0;
                 if (!hv_send(&g_hud_q, &g_hv_work, g_hv_ink, g_hv_shown, next, &g_hv_pos, HV_ROOM)) {
                     static int told = 0; if (g_logs && told < 20) { ++told; clog_val("hud view: a picture sent, rectangles", g_hv_work.n); }
                     g_hv_shown = next; g_hv_pos = 0; g_hv_state = 0; g_hv_rest = now;
