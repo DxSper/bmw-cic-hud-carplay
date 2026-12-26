@@ -237,6 +237,11 @@ FETCH = '''#define CAB_FETCH(w) do {                                            
 
 '''
 NORM = '#define NORM_SHIFT(r) ((uint32_t)__builtin_clz(r) - 23u)\n'
+HUP = '''    extern void k_hup(uint32_t *k, int32_t n);
+    uint32_t k[] = { (uint32_t)s, 32u, 1023u, (uint32_t)t, (uint32_t)d };
+    k_hup(k, (int32_t)(PAIRS / 2u));
+}
+'''
 REFS0 = '''        PUT8(refs, 0u);
         PUT8(refs + 8, 0u);
 '''
@@ -286,6 +291,9 @@ EDITS = {
         ('            #pragma MUST_ITERATE(1, HSCALE_PIECE, 1)\n            for (j = 0; j < n; j++) {\n'
          '                long long e = _mem8_const(&tb[2 * j]);\n                long long p',
          '        }\n    }\n    for (x = hi + 1; x < t->wout; x++) {', 'afae002a', 'replace', HS_UV),
+    ],
+    'hup.c': [
+        ('    uint32_t j;\n    #pragma MUST_ITERATE(64, 64, 64)', '\nvoid hup_tile(', '0d996a0a', 'replace', HUP),
     ],
     'c64avc_mc.c': [
         ('static C64_NOINLINE void apply_wp_luma(', '    int x, y;\n    if (log2_wd >= 1) {', '106a10d4', 'before', WP),

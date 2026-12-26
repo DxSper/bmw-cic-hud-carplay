@@ -1,0 +1,46 @@
+name: decoder
+# The DSP's H.264 decoder with free tools (com/c64avc/gcc), tested in the DSP simulator.
+on:
+  push:
+    paths: ['com/c64avc/**', '.github/workflows/decoder.yml']
+  workflow_dispatch:
+jobs:
+  blobs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg
+      - run: docker build -q -t c6x-gcc com/c64avc/gcc
+      - name: Build for the five DSP images
+        run: |
+          mkdir out
+          for i in 2356132 2363004 2362340 2362232 2026684; do
+            docker run --rm -v "$PWD:/repo:ro" -v "$PWD/out:/out" -e IMAGE=$i c6x-gcc /repo/com/c64avc/gcc/build.sh
+          done
+          docker run --rm -v "$PWD:/repo:ro" -v "$PWD/out:/out" -e IMAGE=2363004 -e C_LOOPS=1 -e BUILD=/out/c c6x-gcc /repo/com/c64avc/gcc/build.sh | tail -3
+          sudo chown -R "$USER" out
+      - name: Simulator
+        working-directory: com/c64avc/gcc
+        run: |
+          O=$GITHUB_WORKSPACE/out
+          for d in dsp-2363004-c64avc c/dsp-2363004-c64avc dsp-c64avc; do
+            docker run --rm -u "$(id -u)" -v "$GITHUB_WORKSPACE:/repo:ro" -v "$O:/out" c6x-gcc python3 /repo/com/c64avc/gcc/sim/prepare.py gcc /out/$d /out/sim/$d
+          done
+          for t in decode hup loops; do g++ -std=c++17 -O2 -w sim/$t.cpp sim/c64sim.cpp -o $O/$t; done
+          python3 kernels/check.py kernels/kernels.s
+          echo "== widening, assembly loop"; $O/hup $O/sim/dsp-2363004-c64avc; $O/hup $O/sim/dsp-2363004-c64avc 97; $O/hup $O/sim/dsp-c64avc
+          echo "== widening, compiled C"; $O/hup $O/sim/c/dsp-2363004-c64avc
+          echo "== all loops against the C"; $O/loops $O/sim/c/dsp-2363004-c64avc $O/sim/dsp-2363004-c64avc
+          for s in 1280x480 800x320 720x240; do
+            ffmpeg -v error -y -f lavfi -i testsrc2=size=$s:rate=30 -frames:v 24 -c:v libx264 -profile:v high -refs 1 -bf 0 -x264-params weightp=0:keyint=300 -b:v 3M -pix_fmt yuv420p $O/c.264
+            ffmpeg -v error -y -i $O/c.264 -pix_fmt yuv420p $O/c.yuv
+            echo "== decode $s"; $O/decode $O/sim/dsp-2363004-c64avc $O/c.264 $O/c.yuv -c
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: decoder
+          path: |
+            out/dsp*-c64avc/blob.bin
+            out/dsp*-c64avc/blob_be.bin
+            out/dsp*-c64avc/blob.map
+            out/dsp*-c64avc/blob_patch.json

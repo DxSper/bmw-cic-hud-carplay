@@ -104,6 +104,24 @@ def hscale():
         E(f'{pk} v.h, v.l, x{c}\ndotpu4 x{c}, w, m{c}\nadd m{c}, r64, n{c}\nshru n{c}, 7, b{c}\nstb b{c}, *d{c}++(1)')
 
 
+def hup():
+    """Two output pairs (4 pixels) of hup.c's row_do(). A table entry: two luma weight words, the chroma weights, three
+    offsets of 10 bits. SWAP4 is the C's wu << 8: the odd bytes of wu are 0."""
+    E('kernel k_hup\nminii 9\nin s r32 m10\nptr t d')
+    for i in range(2):
+        E(f'lddw *t{"++(32)" if i == 0 else "(16)"}, w{i}\nlddw *t({8 + 16 * i}), c{i}')
+        E(f'and c{i}.h, m10, oa{i}\nextu c{i}.h, 12, 22, ob{i}\nshru c{i}.h, 20, oc{i}')
+        for t in 'abc':
+            E(f'ldndw *s(o{t}{i}), x{t}{i}')
+        for t, w in (('a', 'l'), ('b', 'h')):
+            E(f'packh4 x{t}{i}.h, x{t}{i}.l, y{t}{i}\ndotpsu4 w{i}.{w}, y{t}{i}, m{t}{i}\nadd m{t}{i}, r32, n{t}{i}\nshr n{t}{i}, 6, l{t}{i}')
+        E(f'packl4 xc{i}.h, xc{i}.l, u{i}\nswap4 c{i}.l, v{i}')
+        for t, w in (('p', f'c{i}.l'), ('q', f'v{i}')):
+            E(f'dotpu4 u{i}, {w}, m{t}{i}\nadd m{t}{i}, r32, n{t}{i}\nshru n{t}{i}, 6, l{t}{i}')
+        E(f'pack2 lb{i}, lq{i}, h{i}\npack2 la{i}, lp{i}, g{i}\nspacku4 h{i}, g{i}, o.{"lh"[i]}')
+    E('stdw o, *d++(8)')
+
+
 def wp(width):
     """Weighted prediction of one row of width bytes: ((x * w + rnd) >> log2) + o in 16-bit lanes, saturated."""
     E(f'kernel k_wp{width}\nin w4 rnd sh off step')
@@ -181,4 +199,5 @@ small()
 scan()
 plane()
 ctx()
+hup()
 print('\n'.join(out))
