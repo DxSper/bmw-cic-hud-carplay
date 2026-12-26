@@ -20,8 +20,9 @@
  * which has the next street too, only close to a turn, or always if so coded; it draws each arrow into both. other: the
  * frame that is not used, 0 if there is only one. cx, cy: the picture's middle. */
 struct HudAreas { unsigned char area, dist, unit, a, b, colour; short cx, cy; unsigned char other, half;
-                  unsigned char bar /* BMW's Bargraph, frame 1 only */, native /* 126 x 126: drawn in BMW's own coordinates */; };
-static HudAreas g_hud_at = {1, 13, 14, 4, 5, 2, 59, 42, 0, 38, 0, 0};
+                  unsigned char bar /* BMW's Bargraph, frame 1 only */, native /* 126 x 126: drawn in BMW's own coordinates */;
+                  unsigned char road /* the next street, frame 1 only */; };
+static HudAreas g_hud_at = {1, 13, 14, 4, 5, 2, 59, 42, 0, 38, 0, 0, 0};
 #define HUD_AREA g_hud_at.area
 #define HUD_DIST g_hud_at.dist
 #define HUD_UNIT g_hud_at.unit
@@ -29,7 +30,7 @@ static HudAreas g_hud_at = {1, 13, 14, 4, 5, 2, 59, 42, 0, 38, 0, 0};
 #define HUD_BUF_B g_hud_at.b
 /* BMW's renderer object (CPRgsHUDRenderer in CicHighEceUsaSecond B1107-501-1123B), found by its three vtable pointers. */
 enum { HUDR_BYTES = 4568, HUDR_STATE_END = 3684, HUDR_VPTR = 0x09ad6238, HUDR_VPTR24 = 0x09ad63ec, HUDR_VPTR76 = 0x09ad6418,
-       HUDR_KIND = 2948, HUDR_FRAME = 2988, HUDR_DIST = 2996, HUDR_UNIT = 3000, HUDR_ICON1 = 3004, HUDR_ICON2 = 3008,
+       HUDR_KIND = 2948, HUDR_FRAME = 2988, HUDR_ROAD = 2992, HUDR_DIST = 2996, HUDR_UNIT = 3000, HUDR_ICON1 = 3004, HUDR_ICON2 = 3008,
        HUDR_BAR = 3012 /* Bargraph, frame 1 */, HUDR_FRAME2 = 3032, HUDR_DIST2 = 3036, HUDR_UNIT2 = 3040, HUDR_ICON2_1 = 3044, HUDR_ICON2_2 = 3048,
        HUDR_TIMING = 3680 /* 2: coded to stay in frame 1 */ };
 static unsigned hud_word(const unsigned char* p) { return p[0] | p[1] << 8 | p[2] << 16 | (unsigned)p[3] << 24; }
@@ -86,11 +87,15 @@ static int hud_areas_from(const unsigned char* o, int frame, HudAreas* to) {
     int bok = bar && bar < 256;
     for (int i = 0; bok && i < 5; ++i) bok = bar != v[i];
     to->bar = (unsigned char)(bok ? bar : 0);
+    unsigned road = frame == 2 || o[HUDR_KIND] != 2 ? 0 : hud_word(o + HUDR_ROAD);
+    int rok = road && road < 256 && road != bar;
+    for (int i = 0; rok && i < 5; ++i) rok = road != v[i];
+    to->road = (unsigned char)(rok ? road : 0);
     return 1;
 }
 /* Our pictures are made for BMW's 126 x 126: its own arrows there reach from 1 to 114 across and, beside the middle, from
  * 29 to 112 down (its U-turns, run in the simulator 21 Dec 2026); its straight arrow is 16 / 38 wide with a head 22 long. */
-enum { HUD_MAX_POLY = 56, HUD_MAX_CMD = 128, HUD_CMD_BYTES = 40 };
+enum { HUD_MAX_POLY = 56, HUD_MAX_CMD = 128, HUD_CMD_BYTES = 56 };
 
 struct HudPoly { int n; short xy[16]; };
 struct HudPicture { int n; HudPoly p[HUD_MAX_POLY]; };
@@ -331,19 +336,57 @@ static void hud_text(HudQueue* q, unsigned area, const char* s) {
     for (int i = 0; s[i] && i < 8; ++i) hud_u16(c, (unsigned char)s[i]);
     hud_u16(c, 0);
 }
+/* The next street in capitals, as BMW writes it. The area has one line and cuts what is too wide, so the name is made to fit
+ * here and ends with three dots then. The area's place in BMW's navigation, the letters' widths (1/1000 of their size) and the
+ * line's, seen in an F13, are from Pedro98XX/bmw-cic-hud-carplay (GPL-3.0). */
+enum { HUD_ROAD_WIDE = 12600, HUD_ROAD_MAX = 25 };
+static int hud_width(unsigned c) {
+    static const short up[26] = {722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611};
+    if (c >= 'A' && c <= 'Z') return up[c - 'A'];
+    if (c == ' ' || c == '.' || c == ',' || c == '/' || c == '\'') return 278;
+    if (c == '-' || c == '(' || c == ')') return 333;
+    return c >= '0' && c <= '9' ? 556 : 778;
+}
+static void hud_road(HudQueue* q, unsigned area, const char* s) {
+    if (!area) return;
+    unsigned short t[72]; int n = 0, wide = 0;
+    for (const unsigned char* p = (const unsigned char*)s; *p && n < 70;) {
+        unsigned v = *p++;
+        if (v >= 0xc0) {
+            int more = v >= 0xf0 ? 3 : v >= 0xe0 ? 2 : 1;
+            v &= 0x3f >> more;
+            while (more-- && (*p & 0xc0) == 0x80) v = v << 6 | (*p++ & 0x3f);
+        }
+        if (v == 0xdf) t[n++] = v = 'S';                                                          /* sharp s */
+        else if (v == 0x2019) v = '\'';
+        else if (v == 0x153) v = 0x152;                                                          /* oe */
+        else if ((v >= 'a' && v <= 'z') || (v >= 0xe0 && v <= 0xfe && v != 0xf7)) v -= 32;
+        t[n++] = (unsigned short)(v < 32 || v == 0xa0 || v > 0xffff ? ' ' : v);
+    }
+    for (int i = 0; i < n; ++i) wide += hud_width(t[i]);
+    if (wide > HUD_ROAD_WIDE || n > HUD_ROAD_MAX) {
+        wide += 3 * 278;
+        while (n && (wide > HUD_ROAD_WIDE || n > HUD_ROAD_MAX - 3 || (t[n - 1] != 'I' && hud_width(t[n - 1]) < 334))) wide -= hud_width(t[--n]);
+        for (int i = 0; i < 3; ++i) t[n++] = '.';
+    }
+    HudCmd* c = hud_cmd(q, 0x210, area);
+    hud_u8(c, 0);
+    for (int i = 0; i < n; ++i) hud_u16(c, t[i]);
+    hud_u16(c, 0);
+}
 static void hud_switch(HudQueue* q, unsigned from, unsigned to) { hud_u16(hud_cmd(q, 0x20e, from), (int)to); }
 /* The frame comes up, as BMW's does when a guidance starts: the first arrow area off, the second on, both empty, then the
  * frame instead of the other one. The second arrow area is the one on show then. */
 static void hud_begin(HudQueue* q) {
     hud_clear(q, HUD_BUF_A); hud_clear(q, HUD_BUF_B);
     hud_show(q, HUD_BUF_A, 0); hud_show(q, HUD_BUF_B, 1);
-    hud_show(q, HUD_DIST, 1); hud_show(q, HUD_UNIT, 1);
+    hud_show(q, HUD_DIST, 1); hud_show(q, HUD_UNIT, 1); hud_show(q, g_hud_at.road, 1);
     if (g_hud_at.other) hud_switch(q, g_hud_at.other, HUD_AREA);
     hud_show(q, HUD_AREA, 1);
 }
 static void hud_end(HudQueue* q) {
     hud_clear(q, HUD_BUF_A); hud_clear(q, HUD_BUF_B);
-    hud_text(q, HUD_DIST, ""); hud_text(q, HUD_UNIT, "");
+    hud_text(q, HUD_DIST, ""); hud_text(q, HUD_UNIT, ""); hud_text(q, g_hud_at.road, "");
     hud_show(q, HUD_AREA, 0);
 }
 /* The picture moved to the middle of its square, and made smaller if it is larger than that. */

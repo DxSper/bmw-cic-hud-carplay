@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include "cpl_guidance.h"
 #define CPL_ARROWS_ON "arrows.on"
@@ -15,6 +16,8 @@
 enum { JOB_VOICE = 2 };
 static long g_longest = 0; static int g_logs = 1, g_session = 1, g_bmw = 0, g_no_pic = 0, g_sent = 0, g_most = 0, g_answers = 1, g_speed_cm_s = 0;
 static long T = 1000, g_speed_ms = 0; static FILE* g_out; static unsigned char g_pic[2560 * 480];
+extern "C" int test_clock(clockid_t, struct timespec* t) { t->tv_sec = T / 1000; t->tv_nsec = 0; return 0; }      /* cpl_guidance.c's */
+static unsigned char g_state[256]; static unsigned g_state_n = 0; static int g_phone = 1;      /* the phone says its state every second */
 static int busy() { return g_session; }
 static int (*g_cp_busy)() = busy;
 static long mono_ms() { return T; }
@@ -59,6 +62,7 @@ static int run(long ms) {                              /* the plugin's tick, 4 t
     int s0 = g_sent;
     for (long e = T + ms; T < e; T += 250) {
         if (g_speed_cm_s >= 0) g_speed_ms = T;
+        if (g_phone && g_state_n && T % 1000 == 0) cpl_guidance_message(0x5201, g_state, g_state_n);
         int b = g_sent; if (hud_needs_tick()) hud_tick(T);
         if (g_sent - b > g_most) g_most = g_sent - b;
     }
@@ -69,16 +73,16 @@ static void part(const char* name) { if (g_out) fclose(g_out); g_out = fopen(nam
 /* The phone's messages: [length][id][data] each. */
 static unsigned char g_b[256]; static unsigned g_n;
 static void p(int id, const void* d, unsigned n) { g_b[g_n++] = 0; g_b[g_n++] = (unsigned char)(n + 4); g_b[g_n++] = 0; g_b[g_n++] = (unsigned char)id; memcpy(g_b + g_n, d, n); g_n += n; }
-static void maneuver(int no, int type, int angle) {
+static void maneuver(int no, int type, int angle, const char* road = "") {
     unsigned char a[2] = {0, (unsigned char)no}, t = (unsigned char)type, w[2] = {(unsigned char)(angle >> 8), (unsigned char)angle};
-    g_n = 0; p(1, a, 2); p(3, &t, 1); p(11, w, 2); cpl_guidance_message(0x5202, g_b, g_n);
+    g_n = 0; p(1, a, 2); p(3, &t, 1); if (*road) p(4, road, strlen(road) + 1); p(11, w, 2); cpl_guidance_message(0x5202, g_b, g_n);
 }
 static void guide(int state, int metres, const char* text, int unit, int next) {
     unsigned char s = (unsigned char)state, m[4] = {0, (unsigned char)(metres >> 16), (unsigned char)(metres >> 8), (unsigned char)metres}, u = (unsigned char)unit, n[2] = {0, (unsigned char)next};
-    g_n = 0; p(1, &s, 1); p(10, m, 4); p(11, text, strlen(text) + 1); p(12, &u, 1); p(13, n, 2); cpl_guidance_message(0x5201, g_b, g_n);
+    g_n = 0; p(1, &s, 1); p(10, m, 4); p(11, text, strlen(text) + 1); p(12, &u, 1); p(13, n, 2); cpl_guidance_message(0x5201, g_b, g_n); memcpy(g_state, g_b, g_state_n = g_n);
 }
 static void connect() {                                /* what hud_install does once HmiMain's code is recognised */
-    HudAreas one = {1, 3, 7, 14, 15, 4, 63, 63, 11, 31, 22, 1}, two = {11, 12, 13, 24, 25, 4, 63, 63, 1, 31, 0, 1};
+    HudAreas one = {1, 3, 7, 14, 15, 4, 63, 63, 11, 31, 22, 1, 2}, two = {11, 12, 13, 24, 25, 4, 63, 63, 1, 31, 0, 1, 0};
     g_hud_frames[0] = one; g_hud_frames[1] = two; g_hud_own = g_hud_at = two;
     g_hud_arrows = file_exists(CPL_ARROWS_ON); hv_read(); g_hud_ok = g_hud_arrows || g_hv_mode; g_hud_look = 2;
 }
@@ -89,10 +93,11 @@ int main(int c, char** v) {
     check("without_switches_silent", run(5000) == 0);
     cpl_guidance_reset(); fclose(fopen("arrows.on", "wb")); connect();
     check("no_guidance_silent", run(5000) == 0);
-    part("arrow.bin"); maneuver(3, 2, 90); guide(1, 400, "0,4", 0, 3); check("arrow_comes", run(5000) > 0);
+    part("arrow.bin"); maneuver(3, 2, 90, "Rue de l\xe2\x80\x99\xc3\x89glise"); guide(1, 400, "0,4", 0, 3); check("arrow_comes", run(5000) > 0);
     check("arrow_stays_quiet", run(5000) == 0);
+    part("silent.bin"); g_phone = 0; check("phone_silent_arrow_stays_a_while", run(8000) == 0); check("phone_silent_arrow_goes", run(5000) > 0 && !g_hud_shown); g_phone = 1; check("phone_back_arrow_back", run(3000) > 0 && g_hud_shown);
     part("arrow2.bin"); guide(1, 200, "200", 2, 3); check("distance_only", run(5000) < 6);
-    part("arrow3.bin"); maneuver(4, 1, -90); guide(1, 900, "900", 2, 4); check("next_turn", run(5000) > 0);
+    part("arrow3.bin"); maneuver(4, 1, -90, "Boulevard du Mar\xc3\xa9""chal de Lattre de Tassigny, ancienne route nationale"); guide(1, 900, "900", 2, 4); check("next_turn", run(5000) > 0);
     part("bmw.bin"); g_bmw = 1; check("bmw_goes_first", run(5000) == 0); g_bmw = 0; run(5000);
     part("arrived.bin"); guide(2, 0, "0", 2, 4); check("arrival_takes_it_away", run(5000) > 0 && run(5000) == 0 && !hud_needs_tick());
     part("next.bin"); guide(1, 900, "900", 2, 4); run(5000); part("lost.bin"); g_session = 0; cpl_guidance_reset(); check("session_end_takes_it_away", run(5000) > 0 && !hud_needs_tick());

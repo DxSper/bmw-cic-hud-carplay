@@ -5,7 +5,7 @@ orders. `src/plugin/hud_out.h` sends the same orders, on HmiMain's own thread, a
 
 | File in `CPLSET/` | What it does | Seen on a windshield |
 | --- | --- | --- |
-| `arrows.on` | The phone's next turn (Apple Maps, Google Maps): arrow, distance, countdown bar | An earlier version's arrow: yes. Distance and bar: no |
+| `arrows.on` | The phone's next turn (Apple Maps, Google Maps): arrow, distance, countdown bar, street name | An earlier version's arrow: yes. Distance, bar and street: no |
 | `hudview.on` | CarPlay's picture, 250 x 116 points, only while the car stands and no guidance runs | No, only strokes and icons |
 
 `hudview.on` holds one word: `32` or `16`, the packing of the colours, or `0` to try both in turn with a test card. Which one real

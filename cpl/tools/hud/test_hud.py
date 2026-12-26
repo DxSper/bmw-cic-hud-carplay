@@ -15,7 +15,9 @@ with tempfile.TemporaryDirectory() as t:
     a = s.index("static void* hud_look_thread(void*) {"); s = s[:a] + "static void* hud_look_thread(void*) { return 0; }\n" + s[s.index("\n}\n", a) + 3:]
     (Path(t) / "hud_out_test.h").write_text(s)
     inc = ["-I" + str(src / d) for d in ("plugin", "cic", "", "common", "iap2")] + ["-I" + t]
-    for f in ("cic/cpl_guidance.c", "iap2/iap2_wire.c"): subprocess.run(["gcc", "-O1", "-w", *inc, "-c", str(src / f), "-o", str(Path(t) / (Path(f).stem + ".o"))], check=True)
+    s = (src / "cic/cpl_guidance.c").read_text(encoding="utf-8"); assert s.count("clock_gettime(") == 1      # with the simulated clock
+    (Path(t) / "cpl_guidance.c").write_text(s.replace("static time_t seconds", "int test_clock(clockid_t, struct timespec *);\nstatic time_t seconds").replace("clock_gettime(", "test_clock("), encoding="utf-8")
+    for f in (Path(t) / "cpl_guidance.c", src / "iap2/iap2_wire.c"): subprocess.run(["gcc", "-O1", "-w", *inc, "-c", str(f), "-o", str(Path(t) / (f.stem + ".o"))], check=True)
     exe = Path(t) / "t.exe"
     subprocess.run(["g++", "-O1", "-w", "-fpermissive", *inc, str(here / "test_hud.cpp"), str(Path(t) / "cpl_guidance.o"), str(Path(t) / "iap2_wire.o"), "-o", str(exe)], check=True)
     for answers in (True, False):
@@ -28,11 +30,12 @@ with tempfile.TemporaryDirectory() as t:
         if answers:
             h = VHud(); h.ARROW = (14, 15); h.items = {14: {}, 15: {}}
             for name in ("arrow", "arrow2", "arrow3"):
+                if name == "arrow2": feed(h, t, "silent.bin")
                 feed(h, t, name + ".bin"); im = h.picture()
-                expect("%s: seen %d x, distance %r, bar %s, no error %s" % (name, len(h.shown), (h.text.get(3), h.text.get(7)), h.vis.get(22), h.errors[:2]), bool(im.getbbox()) and not h.errors and h.vis.get(1) and h.text.get(3) == {"arrow": "0.4", "arrow2": "200", "arrow3": "900"}[name] and h.vis.get(22))
+                expect("%s: seen %d x, distance %r, bar %s, no error %s" % (name, len(h.shown), (h.text.get(3), h.text.get(7)), h.vis.get(22), h.errors[:2]) + ", street %r" % h.text.get(2), bool(im.getbbox()) and not h.errors and h.vis.get(1) and h.text.get(3) == {"arrow": "0.4", "arrow2": "200", "arrow3": "900"}[name] and h.text.get(2) == {"arrow": "RUE DE L'\u00c9GLISE", "arrow2": "RUE DE L'\u00c9GLISE", "arrow3": "BOULEVARD DU MAR\u00c9..."}[name] and h.vis.get(22))
                 im.save(here / (name + ".bin.png"))
             feed(h, t, "bmw.bin"); feed(h, t, "arrived.bin")
-            expect("arrived: the display is empty", not h.picture().getbbox() and not h.vis.get(1) and not h.vis.get(22) and not h.errors)
+            expect("arrived: the display is empty", not h.text.get(2) and not h.picture().getbbox() and not h.vis.get(1) and not h.vis.get(22) and not h.errors)
             feed(h, t, "next.bin"); feed(h, t, "lost.bin"); expect("session lost while guiding: the display is empty", not h.picture().getbbox() and not h.vis.get(1) and not h.errors)
             feed(h, t, "std0.bin"); drawn = bool(h.picture().getbbox()); feed(h, t, "std1.bin"); feed(h, t, "std2.bin")
             expect("back to the standard set after an arrow: the display is empty", drawn and not h.picture().getbbox() and not h.vis.get(1) and not h.vis.get(22) and not h.errors)

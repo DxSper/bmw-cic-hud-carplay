@@ -165,10 +165,11 @@ static int hud_bmw() {
 static int g_hud_exit = 0, g_hud_left = 0;         /* the exit's number and the traffic's side in the picture */
 static int g_hud_bar_sent = -1;                    /* the countdown bar's value on show, -1: it is hidden */
 static int g_hud_bar_span = 0, g_hud_bar_m = 0;    /* the distance at which it is full, for this turn; the last distance */
+static char g_hud_road[64];                        /* the street on show */
 static HudAreas g_hud_own, g_hud_frames[2];        /* the frame for the guidance; both as read */
 static int g_hud_arrows = 0;                       /* arrows.on */
 static int g_hv_mode = 0, g_hv_on = 0;             /* hudview.on; below: CarPlay's picture */
-static void hud_forget() { g_hud_bar_sent = -1; g_hud_q.n = 0; g_hud_shown = 0; g_hud_kind = -1; g_hud_dist[0] = g_hud_unit[0] = 1; g_hud_dist[1] = g_hud_unit[1] = 0; }
+static void hud_forget() { g_hud_bar_sent = -1; g_hud_q.n = 0; g_hud_shown = 0; g_hud_kind = -1; g_hud_dist[0] = g_hud_unit[0] = 1; g_hud_dist[1] = g_hud_unit[1] = 0; g_hud_road[0] = 1; g_hud_road[1] = 0; }
 static int hud_session() { return g_cp_busy && g_cp_busy(); }
 static int hud_guides(struct cpl_guidance* g) { return g_hud_arrows && cicplay_guidance(g) && g->active; }
 /* Guidance counts only in a session: after an abrupt end it stays "active", and the worker then never finished, so
@@ -257,7 +258,7 @@ static void* hud_look_thread(void*) {
         n = put_str(t, n, " frame="); n = put_int(t, n, HUD_AREA); n = put_str(t, n, " arrow="); n = put_int(t, n, HUD_BUF_A);
         n = put_str(t, n, "/"); n = put_int(t, n, HUD_BUF_B); n = put_str(t, n, " distance="); n = put_int(t, n, HUD_DIST);
         n = put_str(t, n, " unit="); n = put_int(t, n, HUD_UNIT); n = put_str(t, n, " instead of frame="); n = put_int(t, n, g_hud_at.other); n = put_str(t, n, " colour="); n = put_int(t, n, g_hud_at.colour);
-        n = put_str(t, n, "; frame 1: area="); n = put_int(t, n, g_hud_frames[0].area); n = put_str(t, n, " bar="); n = put_int(t, n, g_hud_frames[0].bar); n = put_str(t, n, " native="); n = put_int(t, n, g_hud_at.native); t[n] = 0; clog(t);
+        n = put_str(t, n, "; frame 1: area="); n = put_int(t, n, g_hud_frames[0].area); n = put_str(t, n, " bar="); n = put_int(t, n, g_hud_frames[0].bar); n = put_str(t, n, " street="); n = put_int(t, n, g_hud_frames[0].road); n = put_str(t, n, " native="); n = put_int(t, n, g_hud_at.native); t[n] = 0; clog(t);
         n = put_str(t, 0, middle ? "hud: drawn around " : "hud: drawn, not read, around "); n = put_int(t, n, g_hud_at.cx);
         n = put_str(t, n, ","); n = put_int(t, n, g_hud_at.cy); n = put_str(t, n, " display="); n = put_int(t, n, (int)hud_word(size));
         n = put_str(t, n, "x"); n = put_int(t, n, (int)hud_word(size + 4)); t[n] = 0; clog(t);
@@ -414,6 +415,7 @@ static void hud_tick(long now) {
             g_hud_kind = kind; g_hud_deg = deg; g_hud_exit = exit; g_hud_left = left;
             if (g_logs) { clog_val("hud: maneuver kind of the phone", g.type); clog_val("  its angle (999: none)", g.has_angle ? g.angle : 999); clog_val("  picture", kind); clog_val("  drawn at degrees", deg); }
         }
+        if (!str_eq(g.road, g_hud_road)) { hud_road(&g_hud_q, g_hud_at.road, g.road); copy_str(g_hud_road, g.road, sizeof g_hud_road); }
         char s[8]; hud_distance(s, g.distance);
         if (g.type == 11) s[0] = 0;                        /* "start": the phone gives 0 or a few yards to the road, no turn to count down to */
         const char* u = s[0] ? hud_unit(g.unit) : "";

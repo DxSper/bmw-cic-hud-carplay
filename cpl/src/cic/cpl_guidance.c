@@ -1,7 +1,8 @@
 /*
  * The phone's route guidance: see cpl_guidance.h.
  *
- * 0x5202: one maneuver of the route: 1 its number, 3 its kind, 8 the side of the road (1 left), 11 the way out's angle.
+ * 0x5202: one maneuver of the route: 1 its number, 3 its kind, 4 the street it leads into, 8 the side of the road (1 left), 11 the
+ * way out's angle.
  * 0x5201: 1 the state (0 none, 2 arrived), 10 / 11 / 12 the distance to the next maneuver (m, as text, its unit), 13 the
  * numbers of the next maneuvers. The phone sends a whole route's maneuvers again when it changes.
  */
@@ -10,17 +11,29 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "iap2/iap2_messages.h"
 
 #define MANEUVERS 64
+/* The phone sends its state about once a second, also when the car stands (longest gap 4 s, measured by Pedro98XX). Later than
+ * this, what is on the display may be an old turn. */
+#define STALE_S 10
 
-struct maneuver { uint8_t known, type, has_angle, left; int16_t angle; };
+struct maneuver { uint8_t known, type, has_angle, left; int16_t angle; char road[64]; };
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct maneuver g_route[MANEUVERS];
 static int g_state, g_next = -1, g_unit, g_metres = -1;
 static char g_distance[12];
+static time_t g_heard;                              /* when the last state came */
+
+static time_t seconds(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec;
+}
 
 /* g_lock held. */
 static void nowhere(void)
@@ -38,6 +51,20 @@ void cpl_guidance_reset(void)
     pthread_mutex_unlock(&g_lock);
 }
 
+/* A text of the phone; too long, it is cut between two characters. */
+static void text(char *to, size_t size, const struct iap2_param *p)
+{
+    size_t n = 0;
+    while (n < p->len && n + 1 < size && p->data[n]) {
+        to[n] = (char)p->data[n];
+        n++;
+    }
+    if (n < p->len)
+        while (n && (p->data[n] & 0xc0) == 0x80)
+            n--;
+    to[n] = '\0';
+}
+
 static void maneuver_update(const uint8_t *body, size_t len)
 {
     struct iap2_param p;
@@ -52,6 +79,8 @@ static void maneuver_update(const uint8_t *body, size_t len)
         m->type = b;
         m->known = 1;
     }
+    if (iap2_param_find(body, len, 4, &p) == 1)
+        text(m->road, sizeof(m->road), &p);
     if (iap2_param_find(body, len, 8, &p) == 1 && iap2_param_u8(&p, &b) == 0)
         m->left = b == 1;
     if (iap2_param_find(body, len, 11, &p) == 1 && iap2_param_u16(&p, &v) == 0) {
@@ -64,6 +93,7 @@ static void state_update(const uint8_t *body, size_t len)
 {
     struct iap2_param p;
     uint8_t b;
+    g_heard = seconds();
     if (iap2_param_find(body, len, 1, &p) == 1 && iap2_param_u8(&p, &b) == 0)
         g_state = b;
     if (iap2_param_find(body, len, 10, &p) == 1)
@@ -94,7 +124,8 @@ int cicplay_guidance(struct cpl_guidance *g)
 {
     memset(g, 0, sizeof(*g));
     pthread_mutex_lock(&g_lock);
-    if (g_state != 0 && g_state != 2 && g_next >= 0 && g_next < MANEUVERS && g_route[g_next].known) {
+    if (g_state != 0 && g_state != 2 && g_next >= 0 && g_next < MANEUVERS && g_route[g_next].known &&
+        seconds() - g_heard <= STALE_S) {
         const struct maneuver *m = &g_route[g_next];
         g->active = 1;
         g->type = m->type;
@@ -104,6 +135,7 @@ int cicplay_guidance(struct cpl_guidance *g)
         g->unit = g_unit;
         g->metres = g_metres;
         memcpy(g->distance, g_distance, sizeof(g->distance));
+        memcpy(g->road, m->road, sizeof(g->road));
     }
     pthread_mutex_unlock(&g_lock);
     return 1;
