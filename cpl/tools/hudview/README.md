@@ -60,8 +60,19 @@ Area 1, the frame around BMW's navigation areas there, showed neither dots nor t
 - So mode 8 asks for these two areas itself and sends pictures, packed both ways in turn: 32 bits (as this CIC does) and 16 bits (as
   that F30 needs). The test card's large number says which one is on show. Without an answer it takes the numbers 16 and 19.
 
-Not known: whether the cluster of a CIC car draws these pictures, which way of packing it takes, and how fast the bus is. The 16-bit
-packing was compared with nbtevo-hud-sport's own encoder: the same bytes. Set CarPlay to its dark appearance: black is transparent on
+Checked on a PC on 26 December 2026, without a car:
+
+- **BMW's own CIC program sends these pictures.** In an emulated CIC, the plugin's code ran inside the real HmiMain (the F30's version,
+  1123S), on its own thread, with an emulated head-up display on the MOST side that took every message. Whole pictures arrived in
+  both kinds (32 bits: 16 pictures in 1664 pieces, all unpacked without an error). The session, the speed and the picture were
+  stand-ins, and what lies behind the CIC's gateway (the MOST bus, the cluster) was not there.
+- **The 32-bit packing is BMW's**: the packing function of this CIC's navigation, run on a PC, gave the same bytes for 16 of 16
+  pictures. The 16-bit one gives the same bytes as nbtevo-hud-sport's own encoder.
+- Owners' coding notes report BMW's junction views on the head-up display of a 2012 F30 with this CIC after coding
+  `JUNCTION_VIEW_HUD`, but only partly working. We did not check that. **Do not code it for this plugin**: it is not needed, and
+  owners report a blocked or crashing navigation.
+
+Not known: whether the cluster of a CIC car draws these pictures, which way of packing it takes, and how fast the bus is. Set CarPlay to its dark appearance: black is transparent on
 a windshield.
 
 An earlier version tried the numbers in `22B` as places of the head-up display. That was wrong: in BMW's code they are the kind of

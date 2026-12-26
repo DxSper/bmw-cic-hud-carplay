@@ -198,18 +198,18 @@ static int hvb_near(unsigned a, unsigned b, int d) {
     for (int s = 0; s < 24; s += 8) { int e = (int)(a >> s & 255) - (int)(b >> s & 255); if (e > d || e < -d) return 0; }
     return 1;
 }
-static int hvb_rle32(HvBitmap* b) {
+static int hvb_rle32(HvBitmap* b) {        /* byte for byte what BMW's own CIC navigation makes: runs go past a line's end, the last point stands alone */
+    enum { ALL = HVB_W * HVB_H };
     int at = 0;
-    for (int y = 0; y < HVB_H; ++y) for (int x = 0; x < HVB_W;) {      /* no run goes past a line's end */
-        const unsigned* p = b->px + y * HVB_W + x; int left = HVB_W - x, n = 1, same;
-        if (left > 127) left = 127;
-        while (n < left && p[n] == p[0]) ++n;
+    for (int i = 0; i < ALL;) {
+        const unsigned* p = b->px + i; int n = 1, same;
+        while (n < 127 && i + n < ALL && p[n] == p[0]) ++n;
         same = n > 1;
-        if (!same) while (n < left && !(n + 1 < left && p[n] == p[n + 1])) ++n;
+        if (!same) while (n < 127 && i + n + 1 < ALL && p[n] != p[n + 1]) ++n;
         if (at + 1 + 4 * (same ? 1 : n) + 8 > HVB_ROOM) return 0;
         b->out[at++] = (unsigned char)(same ? 0x80 | n : n);
-        for (int i = 0; i < (same ? 1 : n); ++i) { unsigned c = p[i]; b->out[at++] = (unsigned char)(c >> 24); b->out[at++] = (unsigned char)c; b->out[at++] = (unsigned char)(c >> 8); b->out[at++] = (unsigned char)(c >> 16); }
-        x += n;
+        for (int k = 0; k < (same ? 1 : n); ++k) { unsigned c = p[k]; b->out[at++] = (unsigned char)(c >> 24); b->out[at++] = (unsigned char)c; b->out[at++] = (unsigned char)(c >> 8); b->out[at++] = (unsigned char)(c >> 16); }
+        i += n;
     }
     do b->out[at++] = 0; while (at & 7);
     return at;
