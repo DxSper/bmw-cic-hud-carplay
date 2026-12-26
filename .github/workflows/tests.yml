@@ -1,0 +1,16 @@
+name: tests
+on: [push, pull_request]
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --break-system-packages pillow
+      - name: Head-up display code against a virtual display
+        run: python3 test_hud.py
+        working-directory: cpl/tools/hud
+      - name: Picture modes against a simulated DSP and graphics chip
+        if: hashFiles('cpl/tools/test_picture_modes.py') != ''
+        run: python3 cpl/tools/test_picture_modes.py
+      - name: Shell scripts parse
+        run: for f in cpl/installer/*.sh; do bash -n "$f"; done

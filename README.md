@@ -1,4 +1,49 @@
-# bmw-cic-mmi: Android Auto and CarPlay for the BMW CIC head unit
+# CarPlay for the BMW CIC, with the head-up display
+
+[![Downloads](https://img.shields.io/github/downloads/DxSper/bmw-cic-hud-carplay/total?label=downloads)](https://github.com/DxSper/bmw-cic-hud-carplay/releases)
+[![Release](https://img.shields.io/github/v/release/DxSper/bmw-cic-hud-carplay?include_prereleases&label=release)](https://github.com/DxSper/bmw-cic-hud-carplay/releases)
+[![Views](https://hits.sh/github.com/DxSper/bmw-cic-hud-carplay.svg?label=views)](https://hits.sh/github.com/DxSper/bmw-cic-hud-carplay/)
+[![Stars](https://img.shields.io/github/stars/DxSper/bmw-cic-hud-carplay)](https://github.com/DxSper/bmw-cic-hud-carplay/stargazers)
+[![Issues](https://img.shields.io/github/issues/DxSper/bmw-cic-hud-carplay)](https://github.com/DxSper/bmw-cic-hud-carplay/issues)
+[![Last commit](https://img.shields.io/github/last-commit/DxSper/bmw-cic-hud-carplay/lean)](https://github.com/DxSper/bmw-cic-hud-carplay/commits/lean)
+
+[wdijahah/bmw-cic-mmi](https://github.com/wdijahah/bmw-cic-mmi)'s CarPlay with the open fixes already in, few options, and the phone's
+turn arrows on the **factory windshield head-up display**.
+
+**[Prebuilt sticks](https://github.com/DxSper/bmw-cic-hud-carplay/releases)** · [Head-up display](cpl/tools/hud/README.md) · [CarPlay](cpl/README.md) · [FAQ](FAQ.md)
+
+![CarPlay's map as strokes on the windshield of an F30, with an earlier version](cpl/tools/hud/windscreen-carplay.jpg)
+
+> [!WARNING]
+> This version has not been in a car yet. It was tested on a PC and in an emulated CIC running BMW's own HmiMain, which has no DSP, no
+> iPhone and no real head-up display. At your own risk, parked, and only if you know how to restore your CIC.
+
+## Install
+
+1. Take one zip from the [releases](https://github.com/DxSper/bmw-cic-hud-carplay/releases): `standard`, or `hud` for the head-up
+   display. The programs are the same; `hud` has two more files in `CPLSET/`.
+2. Unpack it to the root of a FAT32 stick and add your own MFi identity (`MFI/certificate.p7b`, `MFI/identity.pk8`). It cannot be
+   given out here.
+3. Check the [coding](#required-cic-coding) and your [HmiMain build](cpl/README.md#supported-hmimain-builds), park, plug the stick
+   in and wait for the restart.
+
+Change your mind: install the other zip over it. Remove everything: `cic_cpl-recovery.zip` on an empty stick. Both ways were run in
+the emulated CIC, and the uninstaller left nothing behind.
+
+## What is different from wdijahah's Pre Release 3
+
+- Fixes from open pull requests: #113, #228, #233, #239, #244, #246, #251, #263, #276, #277, #281, #295, #296, #297, #304. Thanks to their authors.
+- The head-up display, in one module that does nothing without its two files.
+- `tools/build.py` compiles on all processors.
+
+Speed: the CIC's DSP decodes each 1280 x 480 picture in about 37 ms and is fully busy, which gives 19 to 25 pictures a second.
+Better code on the main processor cannot change that; a smaller picture can. Branch
+[`fluide`](https://github.com/DxSper/bmw-cic-hud-carplay/tree/fluide) has #299 for that (its author measured 25.5 to 30.1 in a
+car). It has no prebuilt stick yet, because its decoder must be built with TI's compiler.
+
+[An MFi chip from a CarPlay dongle instead of files?](docs/DONGLE.md)
+
+## What is in this repository
 
 Two plugins for the BMW CIC HIGH head unit, each installed by its own USB stick or both from one stick with an
 on-screen menu, and the libraries they share.
