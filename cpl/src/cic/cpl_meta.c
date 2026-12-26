@@ -7,6 +7,7 @@
  * state changes, and the first time each unknown parameter id is seen. Texts
  * (titles, artists, albums) are logged as their length only.
  */
+#include "cpl_guidance.h"
 #include "cpl_meta.h"
 #include "cpl_meta_iap2.h"
 
@@ -138,6 +139,8 @@ void cpl_meta_on_iap2_message(void *user, enum iap2_link link, uint16_t message_
     uint32_t now;
     int rc;
     (void)user;
+    if (message_id == IAP2_MSG_ROUTE_GUIDANCE_UPDATE || message_id == IAP2_MSG_ROUTE_GUIDANCE_MANEUVER_UPDATE)
+        cpl_guidance_message(message_id, body, len);
     if (message_id != IAP2_MSG_NOW_PLAYING_UPDATE)
         return;
     memset(&r, 0, sizeof(r));
@@ -170,6 +173,7 @@ void cpl_meta_on_iap2_message(void *user, enum iap2_link link, uint16_t message_
 static void reset_locked(void)
 {
     int had = g_np.valid;
+    cpl_guidance_reset();
     if (had)
         LOGI(TAG, "cleared (%u now playing updates, %u refused, %u strings cut to fit)",
              g_np_count, g_refused, g_truncated);

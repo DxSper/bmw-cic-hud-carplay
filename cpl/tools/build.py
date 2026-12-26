@@ -44,6 +44,7 @@ import subprocess
 import sys
 import time
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.dont_write_bytecode = True   # importing aa/'s encdec_sh leaves no __pycache__
@@ -247,6 +248,14 @@ class Tool:
         raise SystemExit(f'FAILED: {" ".join(cmd)}\n{r.stdout}{r.stderr}')
 
 
+def version_define(b, v):
+    """PACKAGE_VERSION through a header: started from Windows, the old cygwin gcc loses its arguments after a quote in one."""
+    h = b / f'version-{v}.h'
+    h.parent.mkdir(parents=True, exist_ok=True)
+    h.write_text(f'#define PACKAGE_VERSION "{v}"\n')
+    return ['-include', rel(h)]
+
+
 def stub_lib(t, out, soname, names):
     """Link-only shared object exporting `names` (the real library is on the car)."""
     asm = out / (soname + '.s')
@@ -260,17 +269,18 @@ def stub_lib(t, out, soname, names):
 def compile_all(t, srcs, obj, flags, deps=()):
     """deps: headers outside the sources' own trees that every object depends on (a change rebuilds them all)."""
     obj.mkdir(parents=True, exist_ok=True)
-    newest_dep = max((d.stat().st_mtime for d in deps), default=0)
+    newest_dep = max((d.stat().st_mtime for d in (*deps, *SRC.rglob('*.h'), *SRC.rglob('*.inc'))), default=0)
     # Objects made with other flags (or paths) are rebuilt: a stamp per command line, written once they are all built.
     stamp = obj / ('.flags-' + hashlib.sha256('\0'.join(map(str, flags)).encode()).hexdigest()[:16])
-    objs = []
+    objs, jobs = [], []
     for f in srcs:
         # mbed TLS and libcarplay have files of the same name in different directories
         o = obj / (f.parent.name + '_' + f.stem + '.o')
-        if (not stamp.exists() or not o.exists() or o.stat().st_mtime < max(f.stat().st_mtime, newest_dep)
-                or f.is_relative_to(ROOT)):
-            t.run('ntosh-gcc-3.3.5', flags + ['-c', rel(f), '-o', o])
+        if not stamp.exists() or not o.exists() or o.stat().st_mtime < max(f.stat().st_mtime, newest_dep):
+            jobs.append((f, o))
         objs.append(o)
+    with ThreadPoolExecutor(os.cpu_count()) as pool:   # list(): a failed compile stops the build here
+        list(pool.map(lambda j: t.run('ntosh-gcc-3.3.5', flags + ['-c', rel(j[0]), '-o', j[1]]), jobs))
     stamp.touch()
     return objs
 
@@ -357,7 +367,7 @@ def build_libcicplay(t, b, mbedtls):
                         ['-std=gnu99', '-m4', '-ml', '-D_QNX_SOURCE', '-fPIC', '-O2',
                          '-finline-functions', '-finline-limit=2000', '-Wall', '-Wno-unused-function',
                          '-DLC_ONLY_DECODER', '-DELD_DEC', '-DDISABLE_SBR', '-DHAVE_INTTYPES_H=1', '-DHAVE_STRING_H=1',
-                         '-DNDEBUG', '-DPACKAGE_VERSION="2.11.4"', '-I' + rel(faad / 'include'),
+                         '-DNDEBUG', *version_define(b, '2.11.4'), '-I' + rel(faad / 'include'),
                          '-I' + rel(faad / 'libfaad'), '-I' + rel(SRC / 'cic')],
                         deps=sorted((faad / 'libfaad').glob('*.h')) + [SRC / 'cic/aac_fb.h', SRC / 'cic/aac_spectrum.h'])
     # libopus (decoder and encoder, mono voice) in fixed point: deterministic and byte-for-byte
@@ -373,7 +383,7 @@ def build_libcicplay(t, b, mbedtls):
     objs += compile_all(t, opus_srcs, b / 'obj/opus',
                         ['-std=gnu99', '-m4', '-ml', '-D_QNX_SOURCE', '-fPIC', '-O2', '-Wall', '-DOPUS_BUILD',
                          '-DFIXED_POINT', '-DDISABLE_FLOAT_API', '-DVAR_ARRAYS', '-DHAVE_LRINTF',
-                         '-DPACKAGE_VERSION="1.5.2"', '-DOPUS_SH4_ASM']
+                         *version_define(b, '1.5.2'), '-DOPUS_SH4_ASM']
                         + ['-I' + rel(opus / d) for d in ('', 'include', 'celt', 'silk', 'silk/fixed')])
     objs += compile_all(t, [opus / 'celt/sh4/celt_sh4.S', opus / 'silk/sh4/silk_sh4.S'], b / 'obj/opus',
                         ['-m4', '-ml', '-fPIC'])

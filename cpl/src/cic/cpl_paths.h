@@ -293,6 +293,10 @@
 /* Switch: with popups.on (CIC messages on the Settings page, or CPLSET on the stick) the HMI menu layer (cid 256) stays, while CarPlay is shown, in the
  * show list, above L1, instead of alpha 0 and the list {CPL_L1_CID_NONE}, so HmiMain's popups show over CarPlay; page
  * 410 is put in TUI full screen meanwhile (cpl_hmi.cpp, fs_request). Read when CarPlay is shown. */
+/* The factory head-up display (plugin/hud_out.h), both off without their file and read at each Connect. arrows.on: the
+ * phone's turn arrows; hudview.on: CarPlay's picture while the car stands (an experiment; "32", "16", or "0": both). */
+#define CPL_ARROWS_ON CPL_DIR "/arrows.on"
+#define CPL_HUDVIEW_ON CPL_DIR "/hudview.on"
 #define CPL_POPUPS_ON CPL_DIR "/popups.on"
 
 /* Native 1280x480 route, the only CarPlay video route: the phone is offered

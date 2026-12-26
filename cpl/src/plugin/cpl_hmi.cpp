@@ -11,6 +11,7 @@
 #include "cpl_messages.h"
 #include "cpl_i18n.h"
 #include "cpl_meta_hmi.h"
+#include "cpl_guidance.h"  /* the phone's next turn (hud_out.h) */
 #include "cpl_meta.h"      /* the phone's Now Playing (Clamp R's pause): outside the anonymous namespace */
 #include "asn_program.h"
 #ifndef CPL_HMI_HOST_TEST
@@ -46,6 +47,9 @@ int kill(int, int);
 int shm_open(const char*, int, ...);
 void* mmap(void*, unsigned int, int, int, int, long);
 int munmap(void*, unsigned int);
+long lseek(int, long, int);
+void* malloc(unsigned int);
+void free(void*);
 int* __get_errno_ptr(void);
 }
 #define errno (*__get_errno_ptr())
@@ -2587,6 +2591,8 @@ static void handle_phone_request_ui(void* app, NativeBackend& b, long now) {
     }
 }
 static void pos_ask_tick();
+static void hud_tick(long now);
+static int hud_needs_tick();
 static void auto_tick(void* app) {
     pthread_mutex_lock(g_auto_mtx);
     int command = g_auto_command; g_auto_command = 0; int abort = g_auto_abort;
@@ -2661,6 +2667,7 @@ static void auto_tick(void* app) {
         bg_tick(app, b, now);
         ent_back_tick(now);
         dark_tick(now);
+        hud_tick(now);
     }
     {   /* player ended: tell the poll thread */
         static int s_prev = AUTO_IDLE;
@@ -2691,7 +2698,7 @@ static void auto_tick(void* app) {
         if (g_auto_player.phase == AUTO_STARTING || g_auto_player.phase == AUTO_PLAYING) { g_v.begin_wait = 0; g_auto_player.stop(b, mono_ms()); }
     }
     if (!g_cam) menu_hold(mono_ms());
-    int voice = !abort && (voice_needs_tick() || prompt_needs_tick());
+    int voice = !abort && (voice_needs_tick() || prompt_needs_tick() || hud_needs_tick());
     pthread_mutex_lock(g_auto_mtx);
     g_auto_need_tick = !g_auto_abort && (g_auto_player.active() || voice || g_v.begin_wait || g_rgb_pending || g_ent_back);
     g_auto_phase_seen = g_auto_player.phase;
@@ -3449,6 +3456,8 @@ static void log_pos_hold(unsigned char hdg, long age_ms) {
     n = put_str(t, n, " from "); n = put_int(t, n, (int)age_ms);
     n = put_str(t, n, " ms ago"); t[n] = 0; clog(t);
 }
+static int g_speed_cm_s = -1;            /* the car's speed from its GPS, -1 none yet (HMI thread; hud_out.h) */
+static long g_speed_ms = 0;
 /* pos_ok: CPos_Position valid; pos_hold: invalid but pos_held(), pos_spd and
  * pos_hdg from its last capture. */
 static void gps_fill_loc(struct cpl_location* loc, int lat, int lon,
@@ -3480,6 +3489,7 @@ static void gps_fill_loc(struct cpl_location* loc, int lat, int lon,
         /* slow on raw GPS alone: its course wanders, so none */
         loc->speed_cm_s = raw_spd; loc->flags |= CPL_LOC_HAS_SPEED;
     }
+    if (loc->flags & CPL_LOC_HAS_SPEED) { g_speed_cm_s = loc->speed_cm_s; g_speed_ms = mono_ms(); }
     if (!raw_fix) return;
     if (hdop >= 1) { loc->hdop_x10 = hdop; loc->flags |= CPL_LOC_HAS_HDOP; }
     if (yr >= 2000 && yr <= 2099 && mo >= 1 && mo <= 12 && dy >= 1 && dy <= 31 &&
@@ -5685,6 +5695,7 @@ static void clamp_restore() {
     if (g_clamp_slot && *g_clamp_slot == (unsigned long)&clamp_hook) *g_clamp_slot = g_clamp_orig;
     g_clamp_slot = 0;
 }
+#include "hud_out.h"
 static void keys_install() {
     buttons_load();
     void* self = dlopen(0, 2);
@@ -5728,6 +5739,7 @@ static void keys_install() {
     dark_install(self);
     tuiv_install(self);
     gps_install(self);
+    hud_install(self);
 }
 /* Only gives an entry back if it still holds our hook: what was there before (another plugin's hook, or HmiMain's). */
 static void keys_restore() {
@@ -5749,6 +5761,7 @@ static void keys_restore() {
     tui_key_restore();
     tuiv_restore();
     gps_restore();
+    hud_restore();
 }
 
 /* ======================= auto-open ======================= */
