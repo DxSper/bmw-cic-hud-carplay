@@ -288,6 +288,8 @@ enum { HV_STRIDE = 2560, HV_LINES = 480, HV_SKIP = 2, HV_EVERY_MS = 100, HV_ROOM
 static long g_hv_at = 0, g_hv_rest = 0, g_hv_none = 0, g_hvb_since = 0;
 static unsigned g_hv_bad0 = 0, g_hvb_sum = 0, g_hvb_seen = 0;      /* fingerprints: of the picture packed last, of the one on show (0: none) */
 static volatile int g_hv_state = 0;                    /* 0 nothing, 1 the thread works, 2 a picture is ready, 3 none could be read */
+static unsigned g_hv_show = 0, g_hv_for = 0;           /* counts the times the picture was turned on, and for which of them the thread works: one made
+                                                        * for an earlier session is not shown in the next */
 static int g_hvb_step = 0, g_hvb_asked = 0, g_hvb_what = 0, g_hvb_at = -1;
 static int hvb_bits() { return g_hv_mode == 16 || (g_hv_mode == 1 && g_hvb_what >= 3) ? 16 : 32; }      /* mode 1: both in turn */
 static unsigned hvb_area() { return g_hvb_area ? g_hvb_area : (unsigned)HVB_AREA; }
@@ -333,7 +335,8 @@ static void hvb_tick(HudQueue* q, long now) {                  /* the queue is e
         if (g_hv_mode == 1) { g_hvb_what = (g_hvb_what + 1) % 6; g_hv_rest = now + HVB_LOOK_MS; }
         return;
     }
-    if (g_hv_state == 0) { g_hv_state = 1; if (spawn(&hv_thread) != 0) g_hv_state = 3; }
+    if (g_hv_state > 1 && g_hv_for != g_hv_show) g_hv_state = 0;
+    if (g_hv_state == 0) { g_hv_state = 1; g_hv_for = g_hv_show; if (spawn(&hv_thread) != 0) g_hv_state = 3; }
     else if (g_hv_state == 2) {
         g_hv_none = 0;
         if (g_hvb_sum != g_hvb_seen) g_hvb_at = 0; else { g_hv_state = 0; g_hv_rest = now + 1000; }      /* nothing has changed: the bus stays free, the next look comes later */
@@ -364,7 +367,7 @@ static int hv_tick(long now, int guides) {
         if (g_hv_on == 1) { g_hud_q.at = g_hud_q.n = 0; hvb_clean(&g_hud_q); if (no != 7) hud_end(&g_hud_q); g_hv_on = 2; }
     } else if (g_hv_on != 1) {
         if (g_hud_q.n && !g_hv_on) return 0;               /* what was there goes first */
-        if (!g_hud_q.n) { hud_begin(&g_hud_q); g_hv_on = 1; g_hv_rest = 0; g_hv_none = 0; g_hv_bad0 = g_hud_bad; if (g_hv_state != 1) g_hv_state = 0; }
+        if (!g_hud_q.n) { hud_begin(&g_hud_q); g_hv_on = 1; ++g_hv_show; g_hv_rest = 0; g_hv_none = 0; g_hv_bad0 = g_hud_bad; if (g_hv_state != 1) g_hv_state = 0; }
     } else if (!g_hud_q.n && (g_hvb_at >= 0 || now - g_hv_rest >= HV_REST_MS)) {
         if (g_hv_mode != 1 && g_hud_bad - g_hv_bad0 > (unsigned)HV_BAD) { clog_val("hud view: off, the cluster refuses, function", (int)g_hud_bad_fkt); g_hv_mode = 0; return 1; }
         hvb_tick(&g_hud_q, now);
