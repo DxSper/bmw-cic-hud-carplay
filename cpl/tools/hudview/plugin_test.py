@@ -29,7 +29,7 @@ static void hud_forget() { g_hud_q.at = g_hud_q.n = 0; }
 static int answers = 1;
 static int hud_send(char*, const HudCmd* c) { if (c->fkt == 0x200) {      /* goes the normal way; the cluster's answer, or none */
       unsigned n = 12 + c->len; unsigned char h[12] = {0, (unsigned char)n, 2, 0, 1, 2, 0x82, 0, 2, 0, 6, 1}; fwrite(h, 1, 12, out); fwrite(c->b, 1, c->len, out); ++sent;
-      if (answers) { unsigned char d[4] = {c->b[0], c->b[1], 0, (unsigned char)(c->b[1] == 8 ? 16 : 19)}; hvb_answer(d, 4); } return 1; }
+      if (answers) { unsigned char d[4] = {0 /* as HmiMain sends it */, c->b[1], 0, (unsigned char)(c->b[1] == 8 ? 16 : 19)}; hvb_answer(d, 4); } return 1; }
   unsigned char m[HUD_GATE_BYTES + HVB_PIECE]; unsigned n = hud_is_drawing(0x82, c->fkt, 6) ? hud_gate_message(m, 0x0102, 0x82, 0, c->fkt, 6, c->b, c->len) : 0; if (n && c->fkt == 0xc05) n = hvb_whole(m, n, c->b, c->len); if (!n) { printf("BAD\n"); exit(2); } fwrite(m, 1, n, out); ++sent; return 1; }
 '''
 MAIN = r'''

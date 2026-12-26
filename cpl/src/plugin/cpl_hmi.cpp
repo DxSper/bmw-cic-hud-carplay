@@ -4889,7 +4889,8 @@ static volatile unsigned long g_hud_buffer_vt = 0;  /* a message's data: a buffe
 static HvBitmap g_hvb;                             /* the picture; not changed while its pieces are being sent */
 static void hvb_answer(const unsigned char* d, unsigned n) {   /* to 200: our number and the area's */
     g_hvb_answers = g_hvb_answers + 1;
-    if (n >= 4 && d[0] == HVB_HANDLE && !d[2] && d[3]) { if (d[1] == 8) g_hvb_frame = d[3]; else if (d[1] == 4) g_hvb_area = d[3]; }
+    /* HmiMain sends the message with our number's high byte set to 0 (seen in its MOST messages), so it comes back as 0 */
+    if (n >= 4 && (!d[0] || d[0] == HVB_HANDLE) && !d[2] && d[3]) { if (d[1] == 8) g_hvb_frame = d[3]; else if (d[1] == 4) g_hvb_area = d[3]; }
 }
 typedef int (*HudUnknown)(void*, unsigned);
 extern "C" int cpl_hud_answer(void* self, unsigned fkt, const unsigned char* msg) {

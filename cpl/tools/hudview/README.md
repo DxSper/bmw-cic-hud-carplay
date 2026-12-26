@@ -66,6 +66,8 @@ Checked on a PC on 26 December 2026, without a car:
   1123S), on its own thread, with an emulated head-up display on the MOST side that took every message. Whole pictures arrived in
   both kinds (32 bits: 16 pictures in 1664 pieces, all unpacked without an error). The session, the speed and the picture were
   stand-ins, and what lies behind the CIC's gateway (the MOST bus, the cluster) was not there.
+  It found a bug in mode 8: the numbers the cluster gives the new areas were not recognised, because HmiMain changes our own number
+  on the way out. Fixed: with other numbers than the usual ones (26 and 20) the pictures now go to those.
 - **The 32-bit packing is BMW's**: the packing function of this CIC's navigation, run on a PC, gave the same bytes for 16 of 16
   pictures. The 16-bit one gives the same bytes as nbtevo-hud-sport's own encoder.
 - Owners' coding notes report BMW's junction views on the head-up display of a 2012 F30 with this CIC after coding
