@@ -37,9 +37,10 @@ the emulated CIC, and the uninstaller left nothing behind.
 - `tools/build.py` compiles on all processors.
 
 Speed: the CIC's DSP decodes each 1280 x 480 picture in about 37 ms and is fully busy, which gives 19 to 25 pictures a second.
-Better code on the main processor cannot change that; a smaller picture can. Branch
-[`fluide`](https://github.com/DxSper/bmw-cic-hud-carplay/tree/fluide) has #299 for that (its author measured 25.5 to 30.1 in a
-car). It has no prebuilt stick yet, because its decoder must be built with TI's compiler.
+Better code on the main processor cannot change that; a smaller picture can. **Apple CarPlay > Settings > Picture** has
+Sharp (as before), Balanced and Smooth (#299; its author measured 25.5 to 30.1 pictures a second in a car). They are in the
+sticks from 0.3.0 on, whose DSP decoder is built with GCC instead of TI's compiler (#319). In the DSP simulator, decoding and
+widening a picture takes about 17 % fewer cycles with Balanced and 40 % fewer with Smooth than decoding one of Sharp.
 
 [An MFi chip from a CarPlay dongle instead of files?](docs/DONGLE.md)
 

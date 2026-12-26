@@ -40,7 +40,7 @@ as always: it does not accept these blobs and builds TI's in their place. So use
 | `ti2gcc.py`, `include/`, `libc_gcc.c` | TI's pragmas, intrinsics and `memcpy` for GCC |
 | `ti2gas.py`, `align.py` | the assembly of `../src/c64x` in GNU syntax; padding so that no branch target spans two fetch packets, as TI's assembler does |
 | `blob_gcc.ld.in`, `layout.txt` | the linker script, with the addresses of `../shim/blob/blob_c64avc.cmd`, and the order of the functions |
-| `kernels/` | 27 loops in assembly (below) |
+| `kernels/` | 28 loops in assembly (below) |
 | `sim/` | a simulator of the C64x core and the tests that run on it |
 | `compare_asm.py` | compares the assembled `../src/c64x` with TI's objects, for who has them |
 
@@ -65,6 +65,8 @@ On a PC, in the simulator, with blobs of this tree. TI's blob was built with cl6
   decode the same. The blobs for the other four images: two clips each.
 - **The loops**: 4,604 random cases a run against the compiled C (`sim/loops.cpp`), four runs, two of them with interrupts: no
   difference. `kernels/check.py` finds no broken resource rule in `kernels.s`.
+- **The widening** of the smaller pictures (`shim/c64x/hup.c`, added in this fork): `sim/hup.cpp` compares 2,400 random tiles with the C on the PC, with
+  and without interrupts: no difference. The loop takes 3.1 cycles per pixel, GCC's own code 22.
 - **The conversion** gives the same bytes as TI's blob for every colour conversion.
 - **The assembly**: all 3,978 execute packets are the same as in TI's objects. The 156 operands the linker fills in and the
   tables are not part of that comparison.
