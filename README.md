@@ -1,13 +1,54 @@
-# bmw-cic-mmi: Android Auto and CarPlay for the BMW CIC head unit
+# CarPlay on the BMW head-up display (CIC)
 
-> [!NOTE]
-> **This fork is an experiment: CarPlay on the factory windshield head-up display.** Strokes of CarPlay's map were drawn
-> on the windshield of an F30 (25 Dec 2026), small and still hard to read, in the arrow area only. [How it works, and how to help](cpl/tools/hudview/README.md).
-> For normal use, take the original: [FullBashes/bmw-cic-mmi](https://github.com/FullBashes/bmw-cic-mmi).
->
-> It starts from FullBashes' 2027.1.43 and adds fixes from [wdijahah/bmw-cic-mmi](https://github.com/wdijahah/bmw-cic-mmi):
-> #220, #224, #256, #294 and the still open #113, #238, #246, #277, #295, #296, #297. Its Pre Release 3 is not in yet.
-> This combination compiles, but has not been tried in a car.
+[![Downloads](https://img.shields.io/github/downloads/DxSper/bmw-cic-hud-carplay/total?label=downloads)](https://github.com/DxSper/bmw-cic-hud-carplay/releases)
+[![Release](https://img.shields.io/github/v/release/DxSper/bmw-cic-hud-carplay?include_prereleases&label=release)](https://github.com/DxSper/bmw-cic-hud-carplay/releases)
+[![Views](https://hits.sh/github.com/DxSper/bmw-cic-hud-carplay.svg?label=views)](https://hits.sh/github.com/DxSper/bmw-cic-hud-carplay/)
+[![Stars](https://img.shields.io/github/stars/DxSper/bmw-cic-hud-carplay)](https://github.com/DxSper/bmw-cic-hud-carplay/stargazers)
+[![Issues](https://img.shields.io/github/issues/DxSper/bmw-cic-hud-carplay)](https://github.com/DxSper/bmw-cic-hud-carplay/issues)
+[![Last commit](https://img.shields.io/github/last-commit/DxSper/bmw-cic-hud-carplay/hud-view)](https://github.com/DxSper/bmw-cic-hud-carplay/commits/hud-view)
+
+An experiment: Apple CarPlay on the **factory windshield head-up display** of BMWs with the CIC head unit.
+
+**[Download the prebuilt stick](https://github.com/DxSper/bmw-cic-hud-carplay/releases)** · [How it works](cpl/tools/hudview/README.md) · [Help wanted](cpl/tools/hudview/README.md#help-wanted) · [FAQ](FAQ.md)
+
+![CarPlay's map as strokes on the windshield of an F30](cpl/tools/hudview/windscreen-carplay.jpg)
+
+*The first strokes of CarPlay's map on a real F30 windshield, 25 December 2026.*
+
+## Where it stands
+
+| What | State |
+| --- | --- |
+| CarPlay strokes and icons on a real windshield (F30, CIC) | Seen, but small and hard to read |
+| Whole pictures, 250 x 116 points, in colour | Leave BMW's own program correctly in an emulated CIC |
+| Whole pictures on a real windshield | **Not tried yet: testers wanted** |
+| Full-speed video | Not possible this way: a new picture takes seconds |
+
+## Install the prebuilt stick
+
+> [!WARNING]
+> Test software, at your own risk. Use it parked, and only if you know how to restore your CIC. Whole pictures and this
+> combination of fixes have not been tried in a car.
+
+1. Download `bmw-cic-hud-carplay-*.zip` from the [releases](https://github.com/DxSper/bmw-cic-hud-carplay/releases). Nothing has to be compiled.
+2. Unpack it to the root of a FAT32 USB stick.
+3. Add your own MFi identity as `MFI/certificate.p7b` and `MFI/identity.pk8`. It is not included and cannot be given out here.
+4. Check the [coding](#required-cic-coding) and that your [HmiMain version](cpl/README.md#supported-hmimain-builds) is supported.
+5. Park, plug the stick into the CIC, and wait until the installer says it is done.
+6. Set CarPlay to its dark appearance and start it, without guidance. The display runs through test cards marked "32" and "16",
+   then CarPlay. Which number do you see? [Tell us](https://github.com/DxSper/bmw-cic-hud-carplay/issues), with a video if you can.
+   Do not post the stick's `CPLOGS` folder: it can hold pictures of your CarPlay screen, with your location.
+
+To switch it off, delete `CPLSET/hudview.on` from the stick and install again. To remove CarPlay, use `cic_cpl-recovery.zip` from the
+same release.
+
+## What it is based on
+
+[FullBashes/bmw-cic-mmi](https://github.com/FullBashes/bmw-cic-mmi) 2027.1.43, **which is the one to take for normal use**, with fixes
+from [wdijahah/bmw-cic-mmi](https://github.com/wdijahah/bmw-cic-mmi): #220, #224, #256, #294 and the still open #113, #238, #246, #277,
+#295, #296, #297. Its Pre Release 3 is not in yet.
+
+## What is in this repository
 
 Two plugins for the BMW CIC HIGH head unit, each installed by its own USB stick or both from one stick with an
 on-screen menu, and the libraries they share.
