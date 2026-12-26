@@ -4,6 +4,8 @@
  */
 #include "blob.h"
 #include <random>
+#define restrict __restrict
+#define _rotl host_rotl         /* Windows has one of its own */
 extern "C" {
 #include "../../shim/c64x/hup.c"
 }
