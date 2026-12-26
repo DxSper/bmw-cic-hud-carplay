@@ -13,7 +13,7 @@
 #define O_BINARY 0
 #endif
 enum { JOB_VOICE = 2 };
-static int g_logs = 1, g_session = 1, g_bmw = 0, g_no_pic = 0, g_sent = 0, g_most = 0, g_answers = 1, g_speed_cm_s = 0;
+static long g_longest = 0; static int g_logs = 1, g_session = 1, g_bmw = 0, g_no_pic = 0, g_sent = 0, g_most = 0, g_answers = 1, g_speed_cm_s = 0;
 static long T = 1000, g_speed_ms = 0; static FILE* g_out; static unsigned char g_pic[2560 * 480];
 static int busy() { return g_session; }
 static int (*g_cp_busy)() = busy;
@@ -26,7 +26,8 @@ static unsigned put_hex(char* b, unsigned n, unsigned long v) { return n + (unsi
 static void copy_str(char* to, const char* from, unsigned cap) { snprintf(to, cap, "%s", from); }
 static int str_eq(const char* a, const char* b) { return !strcmp(a, b); }
 static int file_exists(const char* p) { return access(p, 0) == 0; }
-static int spawn(void* (*f)(void*)) { f(0); return 0; }
+static void* (*g_late)(void*) = 0; static int g_hold = 0;      /* g_hold: a thread that has not run yet */
+static int spawn(void* (*f)(void*)) { if (g_hold) g_late = f; else f(0); return 0; }
 static int hmi_post(int) { return 1; }
 static unsigned long iba_a(unsigned long a) { return a; }
 static void* dlsym(void*, const char*) { return 0; }
@@ -97,6 +98,13 @@ int main(int c, char** v) {
     part("next.bin"); guide(1, 900, "900", 2, 4); run(5000); part("lost.bin"); g_session = 0; cpl_guidance_reset(); check("session_end_takes_it_away", run(5000) > 0 && !hud_needs_tick());
     g_session = 1; connect(); check("comes_back_after_reconnect", run(3000) == 0);
     /* From the head-up display back to the standard set: the session ends with an arrow shown, the switches go, the phone returns. */
+    /* Guidance cut while the arrow's commands are still waiting: they are not sent any more, only what takes it away. */
+    for (int t = 1; t < 12; ++t) {
+        char n[24]; sprintf(n, "cut%d.bin", t); part(n); maneuver(3, 2, 90); guide(1, 400, "400", 2, 3); run(t * 250);
+        sprintf(n, "after%d.bin", t); part(n); long t0 = T; guide(2, 0, "0", 2, 3); while (hud_needs_tick() && T - t0 < 20000) run(250);
+        if (T - t0 > g_longest) g_longest = T - t0;
+    }
+    printf("longest time to an empty display: %ld ms\n", g_longest); check("cut_guidance_goes_at_once", g_longest <= 1000);
     part("std0.bin"); maneuver(3, 2, 90); guide(1, 400, "400", 2, 3); check("arrow_again", run(5000) > 0);
     part("std1.bin"); g_session = 0; run(5000); cpl_guidance_reset(); run(5000);
     part("std2.bin"); unlink("arrows.on"); g_session = 1; connect(); maneuver(3, 2, 90); guide(1, 400, "400", 2, 3); g_speed_cm_s = 0;
@@ -114,5 +122,12 @@ int main(int c, char** v) {
         if (k < 2) { run(5000); g_hud_bad += 9; run(9000); check("refused_goes_off", run(5000) == 0 && !g_hv_mode); }
         printf("most %d\n", g_most);
     }
+    /* The session ends while a picture is being made, which is only done in the next session: it is not shown there. */
+    f = fopen("hudview.on", "wb"); fputs("32", f); fclose(f); connect(); g_speed_cm_s = 0; g_session = 1; run(3000); g_hold = 1;
+    for (int i = 0; i < 40 && !g_late; ++i) run(250);
+    int had = g_late != 0; g_session = 0; run(5000); g_session = 1; connect(); run(2000);
+    void* (*late)(void*) = g_late; g_late = 0; if (late) late(0);
+    g_hold = 0; unsigned stale = g_hvb_sum; for (unsigned i = 0; i < sizeof g_pic; i += 2) { g_pic[i] = 0x80; g_pic[i + 1] = 235; } part("stale.bin"); unsigned first = 0; g_hvb_seen = 0; for (int i = 0; i < 80 && !first; ++i) { run(250); first = g_hvb_seen; }
+    check("late_picture_not_shown", had && first && first != stale);
     return 0;
 }

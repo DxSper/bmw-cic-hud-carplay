@@ -23,6 +23,7 @@ with tempfile.TemporaryDirectory() as t:
         r = subprocess.run([str(exe), str(here / "testpic.uyvy")] + ["n"] * (not answers), cwd=t, capture_output=True, text=True)
         if r.returncode: print(r.stdout[-2000:], r.stderr); sys.exit("the program ended with %d" % r.returncode)
         print("== the cluster", "gives the areas' numbers" if answers else "gives no numbers")
+        print("   ", re.search(r"longest .*", r.stdout)[0])
         for what, ok in re.findall(r"CHECK (\S+) (\d)", r.stdout): expect(what, ok == "1")
         if answers:
             h = VHud(); h.ARROW = (14, 15); h.items = {14: {}, 15: {}}
