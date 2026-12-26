@@ -96,7 +96,12 @@ int main(int c, char** v) {
     part("arrived.bin"); guide(2, 0, "0", 2, 4); check("arrival_takes_it_away", run(5000) > 0 && run(5000) == 0 && !hud_needs_tick());
     part("next.bin"); guide(1, 900, "900", 2, 4); run(5000); part("lost.bin"); g_session = 0; cpl_guidance_reset(); check("session_end_takes_it_away", run(5000) > 0 && !hud_needs_tick());
     g_session = 1; connect(); check("comes_back_after_reconnect", run(3000) == 0);
-    unlink("arrows.on"); static const char* const kind[3] = {"32", "16", "0"};
+    /* From the head-up display back to the standard set: the session ends with an arrow shown, the switches go, the phone returns. */
+    part("std0.bin"); maneuver(3, 2, 90); guide(1, 400, "400", 2, 3); check("arrow_again", run(5000) > 0);
+    part("std1.bin"); g_session = 0; run(5000); cpl_guidance_reset(); run(5000);
+    part("std2.bin"); unlink("arrows.on"); g_session = 1; connect(); maneuver(3, 2, 90); guide(1, 400, "400", 2, 3); g_speed_cm_s = 0;
+    check("standard_again_silent", run(60000) == 0 && !hud_needs_tick() && !g_hud_ok);
+    cpl_guidance_reset(); static const char* const kind[3] = {"32", "16", "0"};
     for (int k = 0; k < 3; ++k) {
         char n[24]; f = fopen("hudview.on", "wb"); fputs(kind[k], f); fclose(f); connect(); g_speed_cm_s = 0;
         sprintf(n, "pic%s.bin", kind[k]); part(n); g_most = 0; check("picture_comes", run(k == 2 ? 200000 : 40000) > 0);

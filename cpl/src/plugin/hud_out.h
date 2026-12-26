@@ -286,7 +286,7 @@ extern "C" int l1_peek(unsigned char* to, int every);
 enum { HV_STRIDE = 2560, HV_LINES = 480, HV_SKIP = 2, HV_EVERY_MS = 100, HV_ROOM = 20, HV_REST_MS = 500, HV_BAD = 4,
        HVB_ANSWER_MS = 3000, HVB_LOOK_MS = 6000 };
 static long g_hv_at = 0, g_hv_rest = 0, g_hv_none = 0, g_hvb_since = 0;
-static unsigned g_hv_bad0 = 0;
+static unsigned g_hv_bad0 = 0, g_hvb_sum = 0, g_hvb_seen = 0;      /* fingerprints: of the picture packed last, of the one on show (0: none) */
 static volatile int g_hv_state = 0;                    /* 0 nothing, 1 the thread works, 2 a picture is ready, 3 none could be read */
 static int g_hvb_step = 0, g_hvb_asked = 0, g_hvb_what = 0, g_hvb_at = -1;
 static int hvb_bits() { return g_hv_mode == 16 || (g_hv_mode == 1 && g_hvb_what >= 3) ? 16 : 32; }      /* mode 1: both in turn */
@@ -299,7 +299,7 @@ static void* hv_thread(void*) {
     if (ok) {
         int bits = hvb_bits(), what = g_hv_mode == 1 ? g_hvb_what % 3 : 1;
         if (what == 0) hvb_card(&g_hvb, bits); else hvb_scale(&g_hvb, p, HV_STRIDE, part[what - 1], HV_SKIP);
-        hvb_pack(&g_hvb, bits); ok = g_hvb.n > 0;
+        hvb_pack(&g_hvb, bits); ok = g_hvb.n > 0; g_hvb_sum = hud_fnv(g_hvb.out, g_hvb.n) | 1;
     }
     free(p);
     __asm__ __volatile__("" : : : "memory");
@@ -308,7 +308,7 @@ static void* hv_thread(void*) {
 }
 static void hvb_clean(HudQueue* q) {
     if (g_hvb_step == 2) { hud_clear(q, hvb_area()); hud_show(q, hvb_area(), 0); hud_show(q, hvb_frame(), 0); }
-    g_hvb_step = 0; g_hvb_at = -1;
+    g_hvb_step = 0; g_hvb_at = -1; g_hvb_seen = 0;
 }
 static void hvb_tick(HudQueue* q, long now) {                  /* the queue is empty */
     if (g_hvb_step == 0) {
@@ -329,16 +329,19 @@ static void hvb_tick(HudQueue* q, long now) {                  /* the queue is e
         if (g_hvb_at < hvb_pieces(&g_hvb)) return;
         static int told = 0;
         if (g_logs && told < 12) { ++told; clog_val("hud view: a picture sent, bits", g_hvb.wide); clog_val("  bytes", g_hvb.n); clog_val("  coarser by", g_hvb.loss); clog_val("  what", g_hvb_what); clog_val("  refused so far", (int)g_hud_bad); }
-        g_hvb_at = -1; g_hv_state = 0; g_hv_rest = now;
+        g_hvb_at = -1; g_hv_state = 0; g_hv_rest = now; g_hvb_seen = g_hvb_sum;
         if (g_hv_mode == 1) { g_hvb_what = (g_hvb_what + 1) % 6; g_hv_rest = now + HVB_LOOK_MS; }
         return;
     }
     if (g_hv_state == 0) { g_hv_state = 1; if (spawn(&hv_thread) != 0) g_hv_state = 3; }
-    else if (g_hv_state == 2) { g_hvb_at = 0; g_hv_none = 0; }
+    else if (g_hv_state == 2) {
+        g_hv_none = 0;
+        if (g_hvb_sum != g_hvb_seen) g_hvb_at = 0; else { g_hv_state = 0; g_hv_rest = now + 1000; }      /* nothing has changed: the bus stays free, the next look comes later */
+    }
     else if (g_hv_state == 3) {                                /* CarPlay is not on the screen: its last picture does not stay */
         g_hv_state = 0; g_hv_rest = now;
         if (!g_hv_none) g_hv_none = now;
-        else if (g_hv_none > 0 && now - g_hv_none >= 2000) { hud_clear(q, hvb_area()); g_hv_none = -1; clog("hud view: no picture on the screen, cleared"); }
+        else if (g_hv_none > 0 && now - g_hv_none >= 2000) { hud_clear(q, hvb_area()); g_hvb_seen = 0; g_hv_none = -1; clog("hud view: no picture on the screen, cleared"); }
     }
 }
 static void hv_read() {

@@ -33,6 +33,8 @@ with tempfile.TemporaryDirectory() as t:
             feed(h, t, "bmw.bin"); feed(h, t, "arrived.bin")
             expect("arrived: the display is empty", not h.picture().getbbox() and not h.vis.get(1) and not h.vis.get(22) and not h.errors)
             feed(h, t, "next.bin"); feed(h, t, "lost.bin"); expect("session lost while guiding: the display is empty", not h.picture().getbbox() and not h.vis.get(1) and not h.errors)
+            feed(h, t, "std0.bin"); drawn = bool(h.picture().getbbox()); feed(h, t, "std1.bin"); feed(h, t, "std2.bin")
+            expect("back to the standard set after an arrow: the display is empty", drawn and not h.picture().getbbox() and not h.vis.get(1) and not h.vis.get(22) and not h.errors)
         for mode in ("32", "16", "0"):
             for packing in ("rle32", "rle16"):
                 h = feed(VHud(packing=packing), t, "pic%s.bin" % mode); takes = mode == "0" or (mode == "16") == (packing == "rle16")
