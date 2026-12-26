@@ -69,6 +69,7 @@ int l1_quad_takes(unsigned h);
 uint32_t l1_quad_src_bus(int i);
 /* Destination i: its handle and its place in VRAM (L1DA). */
 gf_handle l1_quad_dst(int i, uint32_t *da);
+const uint8_t *l1_quad_dst_px(int i);        /* its bytes, L1's 2560 a row; NULL: not mapped */
 /* HMI thread, at a set-up in another mode: deletes the mark that a hang left (cpl_paths.h CPL_STRETCH_MARK). */
 void l1_quad_unmark(void);
 /* HmiMain is ending, by a signal (from its handler) or by exit() (0): no more drawing, and up to 20 ms for the worker to

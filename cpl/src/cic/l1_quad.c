@@ -1391,6 +1391,8 @@ gf_handle l1_quad_dst(int i, uint32_t *da)
     return Q.dst[i].h;
 }
 
+const uint8_t *l1_quad_dst_px(int i) { return (const uint8_t *)Q.dst[i].px; }
+
 /* drawing: from l1_quad_draw(), which a new set-up may have overtaken. */
 static void quad_give_up(const char *why, int drawing)
 {

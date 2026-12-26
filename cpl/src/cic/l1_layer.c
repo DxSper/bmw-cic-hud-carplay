@@ -1258,12 +1258,15 @@ int l1_peek(unsigned char *to, int every)
 {
     int y;
     for (y = 0; y < L1_H; y += every) {
-        int ok;
+        const uint8_t *px = NULL;
+        int ok, f;
         pthread_mutex_lock(&g_l1m);
-        ok = L1S.mode_on && L1S.asserting && !L1S.nopic && L1S.front >= 0 && L1S.front < L1S.nsurf &&
-             L1S.s[L1S.front].info.vaddr;
+        f = L1S.front;
+        if (L1S.mode_on && L1S.asserting && !L1S.nopic && f >= 0)
+            px = f < L1S.nsurf ? (const uint8_t *)L1S.s[f].info.vaddr : f >= L1_NSURF ? l1_quad_dst_px(f - L1_NSURF) : NULL;
+        ok = px != NULL;
         if (ok)
-            memcpy(to + (size_t)y * L1_STRIDE, L1S.s[L1S.front].info.vaddr + (size_t)y * L1_STRIDE, L1_STRIDE);
+            memcpy(to + (size_t)y * L1_STRIDE, px + (size_t)y * L1_STRIDE, L1_STRIDE);
         pthread_mutex_unlock(&g_l1m);
         if (!ok)
             return -1;
