@@ -1406,6 +1406,19 @@ static void cam_event(void* app, unsigned e) {
     }
     g_cam_open = 0; host_trigger(app, e);
 }
+/* The first open of page 410 can get lost while the CIC starts: CarPlay's picture is on screen, but the main menu keeps the
+ * iDrive keys. So it is sent again, once a second, until HmiMain says that the page is visible. HMI thread. From #166. */
+enum { OPEN_AGAIN_MS = 1000, OPEN_AGAIN_MAX = 8 };
+static int g_open_left = 0;
+static long g_open_at = 0;
+static void open_check(void* app, long now) {
+    if (!g_open_left || g_cam || g_cam_open) return;
+    if (g_page_shown || !g_live_disp || !g_live_user || g_bye || src_away()) { g_open_left = 0; return; }
+    if (now - g_open_at < OPEN_AGAIN_MS) return;
+    g_open_at = now;
+    clog_val("page 410 is not visible: opened again, tries left", --g_open_left);
+    cam_event(app, EVENT_OPEN_CP);
+}
 /* Menu alpha 0 and the show list {CPL_L1_CID_NONE}, each followed by cicplay_l1_assert (a list without cid 28 disables
  * gf 6). menu_hold re-applies it at most every 500 ms only after HmiMain issues its own list (applyLayerSetup replaces
  * ours); unconditionally re-sending every 500 ms blanks L1 until the re-assert and causes a periodic black flash on
@@ -2301,6 +2314,7 @@ struct NativeBackend {
             src_away_clear();
             clog("display ON");
             cam_event(app, EVENT_OPEN_CP);
+            g_open_left = OPEN_AGAIN_MAX; g_open_at = g_live_disp_ms;
         } else if ((g_live_disp || hidden_page_open()) && (str_eq(s, CPL_MSG_PLAYER_STOPPED) || str_eq(s, CPL_MSG_PLAYER_ERROR) || str_eq(s, CPL_MSG_PLAYER_STOPPING))) {
             clog(g_live_disp ? "display OFF" : "display OFF, hidden: its page was open again");
             g_live_disp = 0;
@@ -2688,6 +2702,7 @@ static void auto_tick(void* app) {
     /* During a close the route is not polled: the unregister (a poll) comes last, after
        cicaalive ended and 0x80 is released. */
     cam_tick();   /* once per tick, before anything of ours is shown; also while closing */
+    open_check(app, mono_ms());
     if (g_auto_player.phase == AUTO_STOPPING) g_rgb_pending_ms = mono_ms();
     else {
         const char* why = rgb_tick();

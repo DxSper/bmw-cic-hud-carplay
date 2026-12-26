@@ -32,7 +32,7 @@ the emulated CIC, and the uninstaller left nothing behind.
 
 ## What is different from wdijahah's Pre Release 3
 
-- Fixes from open pull requests: #113, #228, #233, #239, #244, #246, #251, #263, #276, #277, #281, #295, #296, #297, #304. Thanks to their authors.
+- Fixes from open pull requests: #113, #166 (shorter), #228, #233, #239, #244, #246, #251, #263, #276, #277, #281, #295, #296, #297, #304. Thanks to their authors.
 - The head-up display, in one module that does nothing without its two files.
 - `tools/build.py` compiles on all processors.
 
