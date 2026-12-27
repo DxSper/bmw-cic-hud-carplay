@@ -12,5 +12,7 @@ jobs:
       - name: Picture modes against a simulated DSP and graphics chip
         if: hashFiles('cpl/tools/test_picture_modes.py') != ''
         run: python3 cpl/tools/test_picture_modes.py
+      - name: Dark mode
+        run: python3 cpl/tools/test_dark_mode.py
       - name: Shell scripts parse
         run: for f in cpl/installer/*.sh; do bash -n "$f"; done

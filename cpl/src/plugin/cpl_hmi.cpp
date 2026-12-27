@@ -760,6 +760,7 @@ static const IbaProfile* iba_profile_select() {
 static int auto_busy_control();
 static void auto_tick(void*);
 static void dark_tick(long);
+static int dark_waits();
 static int auto_is_shutdown();
 static void auto_fail_control(const char*);
 static const char* volatile g_iba_msg = "";
@@ -1901,6 +1902,7 @@ enum { JOB_CONNECT_AUTO = 1, JOB_VOICE = 2 /* only a tick: voice_tick() runs in 
        JOB_SRC_BACK = 32 /* page 410 shown again right after it: that application set again (src_back_job) */,
        JOB_RUN = 64 /* one-shot callback from CPPlugin.so to run on the HMI thread (cicplay_hmi_run) */,
        JOB_PAIR = 128 /* a Bluetooth pairing code came, or went: the pairing page (pair_job) */,
+       JOB_DARK = 256 /* only a tick: the car is asked for its light before the phone's session begins (dark_waits) */,
        JOB_PAGE_EMPTY = 512 /* page 410 shown without a session: the plugin's menu instead */ };
 static void pair_job(void* app);
 static void pair_poll();
@@ -2727,7 +2729,7 @@ static void auto_tick(void* app) {
  * g_auto_command for that job like any other.
  * Nor while the automatic Connect waits and its session, started ahead, is alive (ao_waits(): the phone connects meanwhile;
  * the auto-open thread has the limit).
- * Nor while the job waited on is only the display preparation (JOB_PREP, player idle, no command): nobody waits on it,
+ * Nor while the job waited on is only the display preparation or the car's light (JOB_PREP, JOB_DARK, player idle, no command): nobody waits on it,
  * and it lands in the CIC's start-up load, where jobs have waited over 20 s. A command that comes meanwhile (the display
  * start) gets its own 15 s from its arrival. */
 static int ao_waits();
@@ -2740,7 +2742,7 @@ static void* auto_worker(void*) {
         if (!finish && auto_pending()) {
             pthread_mutex_lock(g_auto_mtx);
             int idle = !g_auto_command && g_auto_phase_seen == AUTO_IDLE && !g_auto_abort;
-            int prep_only = idle && g_hmi_jobs == JOB_PREP, connect = idle && (g_hmi_jobs & JOB_CONNECT_AUTO) != 0;
+            int prep_only = idle && g_hmi_jobs && !(g_hmi_jobs & ~(JOB_PREP | JOB_DARK)), connect = idle && (g_hmi_jobs & JOB_CONNECT_AUTO) != 0;
             pthread_mutex_unlock(g_auto_mtx);
             if (connect && ao_waits()) prep_only = 1; else connect = 0;
             if (!waiting || (prep_wait && !prep_only)) { waiting = mono_ms(); told_late = 0; }
@@ -3206,6 +3208,9 @@ static void* cp_poll_thread(void*) {
             prep_posted = 1;
             if (!hmi_post(JOB_PREP)) clog("display prep: not posted (HMI executor not usable): the display start does it all");
         }
+        /* Without this the first tick may come with the picture only, and the phone's apps start before they know it is night
+           (seen in a car: told 2.5 s after the session's start). */
+        if (dark_waits() && !auto_busy_control()) hmi_post(JOB_DARK);
         poll_wait(g_live_user && !live_req && !(g_cp_video() && g_aux));
         pair_poll();
         aux_ensure();
@@ -4072,6 +4077,9 @@ static void dark_tick(long now) {
         dark_decide();
     }
 }
+/* Poll thread: the car's light is still to be asked for, for a phone that is told of it. Not for ever: a car may say nothing. */
+static int g_dark_waited = 0;
+static int dark_waits() { return g_dark_ok && g_dark_told && g_dark < 0 && g_dark_waited < 30 && ++g_dark_waited; }
 /* The saved choice (CPL_DARK_TXT; none or unreadable: never). */
 static int dark_file() {
     char t[16]; int f = open(CPL_DARK_TXT, 0 /* O_RDONLY */), n = f < 0 ? 0 : read(f, t, sizeof t);
@@ -4095,7 +4103,8 @@ static void dark_set(int mode) {
     if (changed && g_dark_told) dark_decide();
 }
 static void dark_install(void* self) {
-    g_dark_why = -1; g_dark_ok = 0; g_dark_read = g_dark_since = 0; g_dark = -1; g_dark_day_gone = 0;
+    g_dark_why = -1; g_dark_ok = 0; g_dark_read = g_dark_since = 0; g_dark = -1; g_dark_day_gone = 0; g_dark_waited = 0;
+    cicplay_night(-1);                                     /* what an earlier session was told is not for this one */
     for (int k = 0; k < 2; ++k) {
         DarkSignal& s = g_dark_s[k];
         s.raw = -2; s.last = -1; s.pushed = s.refused = 0; s.ask = 0; s.told = 0;

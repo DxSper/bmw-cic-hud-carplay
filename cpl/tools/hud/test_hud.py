@@ -31,6 +31,9 @@ with tempfile.TemporaryDirectory() as t:
             h = VHud(); h.ARROW = (14, 15); h.items = {14: {}, 15: {}}
             for name in ("arrow", "arrow2", "arrow3"):
                 if name == "arrow2": feed(h, t, "silent.bin")
+                if name == "arrow3":
+                    feed(h, t, "waze.bin"); expect("Waze without maneuvers after another app's turn: the display is empty", not h.picture().getbbox() and not h.vis.get(1) and not h.text.get(2) and not h.errors)
+                    feed(h, t, "waze2.bin")
                 feed(h, t, name + ".bin"); im = h.picture()
                 expect("%s: seen %d x, distance %r, bar %s, no error %s" % (name, len(h.shown), (h.text.get(3), h.text.get(7)), h.vis.get(22), h.errors[:2]) + ", street %r" % h.text.get(2), bool(im.getbbox()) and not h.errors and h.vis.get(1) and h.text.get(3) == {"arrow": "0.4", "arrow2": "200", "arrow3": "900"}[name] and h.text.get(2) == {"arrow": "RUE DE L'\u00c9GLISE", "arrow2": "RUE DE L'\u00c9GLISE", "arrow3": "BOULEVARD DU MAR\u00c9..."}[name] and h.vis.get(22))
                 im.save(here / (name + ".bin.png"))

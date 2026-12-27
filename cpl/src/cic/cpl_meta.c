@@ -139,8 +139,13 @@ void cpl_meta_on_iap2_message(void *user, enum iap2_link link, uint16_t message_
     uint32_t now;
     int rc;
     (void)user;
-    if (message_id == IAP2_MSG_ROUTE_GUIDANCE_UPDATE || message_id == IAP2_MSG_ROUTE_GUIDANCE_MANEUVER_UPDATE)
+    if (message_id == IAP2_MSG_ROUTE_GUIDANCE_UPDATE || message_id == IAP2_MSG_ROUTE_GUIDANCE_MANEUVER_UPDATE) {
+        char app[32];
+        int gives;
         cpl_guidance_message(message_id, body, len);
+        if (cpl_guidance_app(app, sizeof(app), &gives))
+            LOGI(TAG, "navigation app \"%s\": %s", app, gives ? "gives maneuvers" : "gives no maneuvers, nothing for the head-up display");
+    }
     if (message_id != IAP2_MSG_NOW_PLAYING_UPDATE)
         return;
     memset(&r, 0, sizeof(r));

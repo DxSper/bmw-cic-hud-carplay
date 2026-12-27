@@ -26,6 +26,8 @@ int cicplay_guidance(struct cpl_guidance *g);
 
 void cpl_guidance_message(uint16_t id, const uint8_t *body, size_t len);
 void cpl_guidance_reset(void);
+/* 1 once per change: the navigation app on the phone and whether it gives maneuvers. For the log. */
+int cpl_guidance_app(char *name, size_t size, int *gives);
 
 #ifdef __cplusplus
 }

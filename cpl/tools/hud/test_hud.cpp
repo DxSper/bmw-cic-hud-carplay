@@ -97,6 +97,15 @@ int main(int c, char** v) {
     check("arrow_stays_quiet", run(5000) == 0);
     part("silent.bin"); g_phone = 0; check("phone_silent_arrow_stays_a_while", run(8000) == 0); check("phone_silent_arrow_goes", run(5000) > 0 && !g_hud_shown); g_phone = 1; check("phone_back_arrow_back", run(3000) > 0 && g_hud_shown);
     part("arrow2.bin"); guide(1, 200, "200", 2, 3); check("distance_only", run(5000) < 6);
+    /* Waze (up to 5.30): its name and "gives no maneuvers", nothing else. Another app's turn must not stay. Then the kind of data
+     * its December 2026 beta is said to send, numbered beyond 64. */
+    part("waze.bin"); g_n = 0; { unsigned char id[2] = {0, 42}, no = 0; p(0, id, 2); p(19, "Waze", 5); p(20, &no, 1); }
+    check("waze_message_is_20_bytes_as_in_the_car_log", g_n == 20); cpl_guidance_message(0x5201, g_b, g_n); g_phone = 0;
+    check("waze_without_maneuvers_clears_the_old_turn", run(3000) > 0 && !g_hud_shown && run(5000) == 0);
+    { char a[32]; int gives = -1; check("waze_named_for_the_log", cpl_guidance_app(a, sizeof a, &gives) && !strcmp(a, "Waze") && !gives && !cpl_guidance_app(a, sizeof a, &gives)); }
+    part("waze2.bin"); g_phone = 1; maneuver(6, 1, -90, "Rue B"); maneuver(70, 2, 90, "Rue A"); guide(1, 300, "300", 2, 70); check("waze_with_maneuvers_draws", run(5000) > 0 && g_hud_shown && g_hud_kind == HUD_TURN && g_hud_deg == 90);
+    guide(1, 300, "300", 2, 6 + 64 * 2); run(3000); check("a_number_never_sent_shows_nothing", !g_hud_shown);
+    guide(1, 200, "200", 2, 3); maneuver(3, 2, 90, "Rue de l\xe2\x80\x99\xc3\x89glise"); run(3000);
     part("arrow3.bin"); maneuver(4, 1, -90, "Boulevard du Mar\xc3\xa9""chal de Lattre de Tassigny, ancienne route nationale"); guide(1, 900, "900", 2, 4); check("next_turn", run(5000) > 0);
     part("bmw.bin"); g_bmw = 1; check("bmw_goes_first", run(5000) == 0); g_bmw = 0; run(5000);
     part("arrived.bin"); guide(2, 0, "0", 2, 4); check("arrival_takes_it_away", run(5000) > 0 && run(5000) == 0 && !hud_needs_tick());
