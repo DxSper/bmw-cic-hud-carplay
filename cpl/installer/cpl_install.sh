@@ -29,7 +29,15 @@ CPL_SET_ONLY="name.txt drive.txt buttons.txt offdelay.txt popups.on apnnav.on"
 CPL_SWITCHES="nosvs.on logs.on"
 [ -f "$USB/CPLSET/switches.list" ] && CPL_SWITCHES="$CPL_SWITCHES $(cat "$USB/CPLSET/switches.list")"
 
+# What is not on the stick is removed from the car: not when the stick itself was pulled out meanwhile.
+cpl_stick_here() {
+    [ -f "$CPAY/CPPlugin.manifest" ] && return 0
+    echo "STICK_GONE"
+    return 1
+}
+
 cpl_switches() {
+    cpl_stick_here || return 1
     AUTO_NOSVS=0
     PDIR=
     if [ -d /mnt/persistency ]; then
@@ -69,7 +77,7 @@ cpl_switches() {
             fi
         elif [ "$N" = nosvs.on ] && [ "$AUTO_NOSVS" = 1 ]; then
             continue
-        elif [ -f "$CDIR/$N" ]; then
+        elif [ -f "$CDIR/$N" ] && cpl_stick_here; then
             rm -f "$CDIR/$N" && echo "SWITCH_REMOVED $N (not on stick)"
         fi
     done
@@ -102,21 +110,42 @@ cpl_dsp() {
     "$V" image 2362232 && SB="$CPAY/h264blob_2362232.bin"
     "$V" image 2026684 && SB="$CPAY/h264blob_2026684.bin"
     echo "DSP_BLOB_FILE $SB"
+    # The blob in the car is kept aside until the new image is in place: blob and image of two versions do not work together.
+    [ -f "$BLOB.old" ] && mv -f "$BLOB.old" "$BLOB"
+    CBEFORE=$CHANGED
+    BHAD=
+    if [ -f "$BLOB" ] && ! "$V" verify "$BLOB" "$SB"; then
+        BHAD=1
+        mv -f "$BLOB" "$BLOB.old" || return 1
+    elif [ -f "$BLOB" ]; then
+        BHAD=1
+    fi
+    cpl_dsp_new && {
+        rm -f "$BLOB.old"
+        return 0
+    }
+    if [ -f "$BLOB.old" ]; then
+        mv -f "$BLOB.old" "$BLOB" && echo "DSP_BLOB_RESTORED"
+    fi
+    return 1
+}
+cpl_dsp_new() {
     if [ -f "$SB" ]; then
         if "$V" blob "$SB"; then
-            inst "$SB" "$BLOB" 644 || rm -f "$BLOB"
+            inst "$SB" "$BLOB" 644 || return 1
         else
             echo "DSP_BLOB_BAD_ON_STICK (not installed)"
-            rm -f "$BLOB"
         fi
-    elif [ -f "$BLOB" ]; then
-        rm -f "$BLOB" && echo "DSP_BLOB_REMOVED (not on the stick)"
+    else
+        cpl_stick_here || return 1
+        echo "DSP_BLOB_NONE (not on the stick)"
     fi
     "$V" patch /tmp/cpl_dsp.bin
     RC=$?
     if [ "$RC" = 6 ]; then
         echo "DSP_BLOB_REJECTED (see the lines above): removed, image built without it"
         rm -f "$BLOB"
+        [ -n "$BHAD" ] || CHANGED=$CBEFORE   # as it was: no restart for it, or every run would restart the CIC
         "$V" patch /tmp/cpl_dsp.bin
         RC=$?
     fi
@@ -138,11 +167,11 @@ cpl_dsp() {
 # is installed if present (or removed if absent).
 cpl_icons() {
     IDIR="$USB/ICONS"
-    [ -d "$IDIR" ] || return 0
+    [ -d "$IDIR" ] && cpl_stick_here || return 0
     for F in "$CDIR/icons"/*.png "$CDIR/icons"/*.PNG; do
         [ -f "$F" ] || continue
         N=${F##*/}
-        if [ ! -f "$IDIR/$N" ]; then
+        if [ ! -f "$IDIR/$N" ] && cpl_stick_here; then
             rm -f "$F" && echo "ICON_REMOVED $N"
         fi
     done
@@ -212,12 +241,19 @@ cpl_install() {
     fi
     prog "70 SETTINGS"
     cpl_icons
-    cpl_switches
+    cpl_switches || return 1
     prog "80 INSTALLING PLUGIN"
     CCHG=0
     for S in so manifest; do "$V" verify "$CTARGET/CPPlugin.$S" "$CPAY/CPPlugin.$S" || CCHG=1; done
     [ -f "$CTARGET/CPPlugin.xml" ] && CCHG=1
     if [ "$CCHG" = 1 ]; then
+        # Off the stick first: once the flash is touched, the stick may be pulled out.
+        for S in so manifest; do
+            cp "$CPAY/CPPlugin.$S" "/tmp/CPPlugin.$S" && "$V" verify "/tmp/CPPlugin.$S" "$CPAY/CPPlugin.$S" && continue
+            echo "CPL_STICK_READ_FAILED CPPlugin.$S (flash not touched)"
+            rm -f /tmp/CPPlugin.so /tmp/CPPlugin.manifest
+            return 1
+        done
         flush
         mount -uw /mnt/EFS_RO || mount -u -w /dev/fs0p3 /mnt/EFS_RO || {
             echo CPL_REMOUNT_RW_FAIL_NO_CHANGE
@@ -234,37 +270,41 @@ cpl_install() {
         fi
         for S in so manifest; do
             [ "$COK" = 1 ] || break
-            "$V" verify "$CTARGET/CPPlugin.$S" "$CPAY/CPPlugin.$S" && continue
-            if cp "$CPAY/CPPlugin.$S" "$CTARGET/.CPPlugin.$S.new" && "$V" verify "$CTARGET/.CPPlugin.$S.new" "$CPAY/CPPlugin.$S"; then
+            "$V" verify "$CTARGET/CPPlugin.$S" "/tmp/CPPlugin.$S" && continue
+            if cp "/tmp/CPPlugin.$S" "$CTARGET/.CPPlugin.$S.new" && "$V" verify "$CTARGET/.CPPlugin.$S.new" "/tmp/CPPlugin.$S"; then
                 chmod 555 "$CTARGET/.CPPlugin.$S.new"
-                mv -f "$CTARGET/.CPPlugin.$S.new" "$CTARGET/CPPlugin.$S" && "$V" verify "$CTARGET/CPPlugin.$S" "$CPAY/CPPlugin.$S" || COK=0
+                mv -f "$CTARGET/.CPPlugin.$S.new" "$CTARGET/CPPlugin.$S" && "$V" verify "$CTARGET/CPPlugin.$S" "/tmp/CPPlugin.$S" || COK=0
             else
                 # Tight /mnt/EFS_RO NOR flash: remove the old file first so we do not need 2x live space at once,
-                # unless df shows that even then the new one would not fit (no df figure: try anyway).
+                # unless df shows that even then the new one would not fit (no df figure: try anyway). The manifest goes
+                # before it and comes back last: HmiMain never finds a plugin without its file, or with half of it.
                 rm -f "$CTARGET/.CPPlugin.$S.new"
                 if [ -f "$CTARGET/CPPlugin.$S" ]; then
                     cpl_free_kb "$CTARGET"
                     cpl_size_kb "$CTARGET/CPPlugin.$S"
                     OLDKB=$SZKB
-                    cpl_size_kb "$CPAY/CPPlugin.$S"
+                    cpl_size_kb "/tmp/CPPlugin.$S"
                     if [ -n "$FREEKB" ] && [ -n "$OLDKB" ] && [ -n "$SZKB" ] && [ $((FREEKB + OLDKB)) -lt "$SZKB" ]; then
                         echo "CPL_PLUGIN_NO_SPACE CPPlugin.$S (needs $SZKB KB, $FREEKB KB free + $OLDKB KB of the old file; old file kept)"
                         COK=0
                     else
                         echo "CPL_PLUGIN_LOW_SPACE_FALLBACK CPPlugin.$S"
-                        rm -f "$CTARGET/CPPlugin.$S"
+                        rm -f "$CTARGET/CPPlugin.manifest"
                         CGONE=1
                         flush
-                        cp "$CPAY/CPPlugin.$S" "$CTARGET/CPPlugin.$S" && chmod 555 "$CTARGET/CPPlugin.$S" && "$V" verify "$CTARGET/CPPlugin.$S" "$CPAY/CPPlugin.$S" || COK=0
+                        rm -f "$CTARGET/CPPlugin.$S"
+                        flush
+                        cp "/tmp/CPPlugin.$S" "$CTARGET/.CPPlugin.$S.new" && "$V" verify "$CTARGET/.CPPlugin.$S.new" "/tmp/CPPlugin.$S" &&
+                            chmod 555 "$CTARGET/.CPPlugin.$S.new" && mv -f "$CTARGET/.CPPlugin.$S.new" "$CTARGET/CPPlugin.$S" || COK=0
                     fi
                 else
                     COK=0
                 fi
             fi
         done
-        rm -f "$CTARGET"/.CPPlugin.*.new
+        rm -f "$CTARGET"/.CPPlugin.*.new /tmp/CPPlugin.so /tmp/CPPlugin.manifest
         flush
-        mount -ur /mnt/EFS_RO || mount -u -r /dev/fs0p3 /mnt/EFS_RO
+        mount -ur /mnt/EFS_RO || mount -u -r /dev/fs0p3 /mnt/EFS_RO || echo "REMOUNT_RO_FAIL (until the restart)"
         flush
         if [ "$COK" != 1 ]; then
             if [ -n "$CGONE" ]; then
@@ -281,17 +321,19 @@ cpl_install() {
         echo CPL_PLUGIN_SAME
     fi
 
+    ALTOK=1
     for ALT in /mnt/hbuser/*/ro/Plugins; do
         [ -d "$ALT" ] || continue
         [ -d "$ALT/CPL" ] || mkdir "$ALT/CPL" || {
             echo "CPL_ALT_DIR_FAIL $ALT"
+            ALTOK=0
             continue
         }
         rm -f "$ALT/CPL/CPPlugin.xml"
-        inst "$CPAY/CPPlugin.manifest" "$ALT/CPL/CPPlugin.manifest" 644
+        inst "$CPAY/CPPlugin.manifest" "$ALT/CPL/CPPlugin.manifest" 644 || ALTOK=0
     done
     ls -l "$CTARGET" "$CDIR"
-    return 0
+    [ "$ALTOK" = 1 ]
 }
 
 # FREEKB: free KB on the file system holding $1, from df -k (the number just before the "nn%" column); empty when

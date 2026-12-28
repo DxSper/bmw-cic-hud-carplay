@@ -81,6 +81,7 @@ inst() {
     fi
     cp "$1" "$2.new" || {
         echo "CP_FAIL $2"
+        rm -f "$2.new"
         return 1
     }
     "$V" verify "$2.new" "$1" || {

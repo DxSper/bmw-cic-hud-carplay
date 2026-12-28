@@ -68,6 +68,22 @@ for F in "$HDD"/logs/*; do
     for D in "$USB/UNINSTALL" "$USB/UNINSTALL/$1"; do [ -d "$D" ] || mkdir "$D"; done
     cp "$F" "$USB/UNINSTALL/$1/${F##*/}" && echo "LOG_SAVED ${F##*/}" || echo "LOG_SAVE_FAILED ${F##*/}"
 done
+# The switch files another installer put aside there (cic-coder-carplay's .hud-previous*): to the stick, or they stay.
+KEEP=0
+for F in "$HDD"/.hud-previous*; do
+    [ -d "$F" ] || continue
+    for D in "$USB/UNINSTALL" "$USB/UNINSTALL/$1"; do [ -d "$D" ] || mkdir "$D"; done
+    B="$USB/UNINSTALL/$1/${F##*/.}"
+    N=1
+    while [ -d "$B" ]; do
+        N=$((N + 1))
+        B="$USB/UNINSTALL/$1/${F##*/.}-$N"
+    done
+    cp -R "$F" "$B" && echo "BACKUP_SAVED ${B##*/}" || {
+        echo "BACKUP_SAVE_FAILED ${F##*/}"
+        KEEP=1
+    }
+done
 
 prog "20 REMOVING PLUGIN"
 T="$FLASH/Hmi/data/ro/Plugins/$SUB"
@@ -89,7 +105,14 @@ for ALT in /mnt/hbuser/*/ro/Plugins/$SUB; do
 done
 
 prog "60 REMOVING FILES"
-if [ -d "$HDD" ]; then
+if [ -d "$HDD" ] && [ "$KEEP" = 1 ]; then
+    changed
+    for F in "$HDD"/* "$HDD"/.[!.]*; do
+        case "$F" in */.hud-previous*) continue ;; esac
+        rm -Rf "$F"
+    done
+    echo "HDD_BACKUP_KEPT $HDD (another installer's .hud-previous* could not be copied to the stick)"
+elif [ -d "$HDD" ]; then
     changed
     # A running plugin may still write a log in between: a second try.
     rm -Rf "$HDD"

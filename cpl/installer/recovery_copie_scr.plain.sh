@@ -64,17 +64,19 @@ done
 
 # Back up sloginfo and existing CarPlay logs (never MFi keys) before removing /mnt/hbdebug/cpl.
 # One mkdir per level: the CIC's mkdir -p fails across /mnt.
+KEEP=0
+for F in "$CDIR"/.hud-previous*; do
+    [ -d "$F" ] && KEEP=1
+done
 save_logs() {
     [ -d "$USB/CPLRECOVERY" ] || mkdir "$USB/CPLRECOVERY" || {
         echo "LOG_BACKUP_NO_DIR (continuing uninstall)"
         return 0
     }
     L=
-    for N in 1 2 3 4 5 6 7 8 9 10; do
-        [ -d "$USB/CPLRECOVERY/$N" ] && continue
-        L="$USB/CPLRECOVERY/$N"
-        break
-    done
+    N=1
+    while [ -d "$USB/CPLRECOVERY/$N" ] && [ "$N" -lt 100 ]; do N=$((N + 1)); done
+    [ "$N" -lt 100 ] && L="$USB/CPLRECOVERY/$N"
     if [ -z "$L" ] || ! mkdir "$L"; then
         echo "LOG_BACKUP_FULL (continuing uninstall)"
         return 0
@@ -86,11 +88,17 @@ save_logs() {
             cp "$F" "$L/${F##*/}" && echo "LOG_SAVED ${F##*/}" || echo "LOG_SAVE_FAILED ${F##*/}"
         done
     fi
-    # The switch files another installer put aside there (cic-coder-carplay's .hud-previous*) go with the folder too.
+    # The switch files another installer put aside there (cic-coder-carplay's .hud-previous*) go with the folder too, but
+    # only once they are on the stick.
+    BOK=1
     for F in "$CDIR"/.hud-previous*; do
         [ -d "$F" ] || continue
-        cp -R "$F" "$L/${F##*/.}" && echo "BACKUP_SAVED ${F##*/}" || echo "BACKUP_SAVE_FAILED ${F##*/}"
+        cp -R "$F" "$L/${F##*/.}" && echo "BACKUP_SAVED ${F##*/}" || {
+            echo "BACKUP_SAVE_FAILED ${F##*/}"
+            BOK=0
+        }
     done
+    [ "$BOK" = 1 ] && KEEP=0
     flush
 }
 
@@ -128,7 +136,7 @@ if [ "$FCHG" = 1 ] || [ "$FDIR" = 1 ]; then
             fi
         fi
         flush
-        mount -ur /mnt/EFS_RO || mount -u -r /dev/fs0p3 /mnt/EFS_RO
+        mount -ur /mnt/EFS_RO || mount -u -r /dev/fs0p3 /mnt/EFS_RO || echo "REMOUNT_RO_FAIL (until the restart)"
         flush
         if [ "$FLASH_OK" = 1 ]; then
             if [ "$FCHG" = 1 ]; then
@@ -175,13 +183,18 @@ done
 if [ "$FLASH_OK" = 1 ] && [ -d "$CDIR" ]; then
     HCHG=0
     for F in "$CDIR"/* "$CDIR"/.[!.]*; do
+        case "$F" in */.hud-previous*) [ "$KEEP" = 1 ] && continue ;; esac
         if [ -f "$F" ] || [ -d "$F" ] || [ -L "$F" ]; then
             HCHG=1
-            break
+            [ "$KEEP" = 1 ] || break
+            rm -Rf "$F"
         fi
     done
-    rm -Rf "$CDIR"
-    if [ -d "$CDIR" ]; then
+    [ "$KEEP" = 1 ] || rm -Rf "$CDIR"
+    if [ "$KEEP" = 1 ]; then
+        echo "HDD_BACKUP_KEPT $CDIR (another installer's .hud-previous* could not be copied to the stick)"
+        [ "$HCHG" = 1 ] && CHANGED=1
+    elif [ -d "$CDIR" ]; then
         if [ "$HCHG" = 1 ]; then
             echo "HDD_DIR_REMOVE_FAILED $CDIR"
             ls -lR "$CDIR"
