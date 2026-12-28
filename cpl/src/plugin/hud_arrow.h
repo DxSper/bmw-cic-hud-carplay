@@ -359,7 +359,10 @@ static void hud_road(HudQueue* q, unsigned area, const char* s) {
         }
         if (v == 0xdf) t[n++] = v = 'S';                                                          /* sharp s */
         else if (v == 0x2019) v = '\'';
-        else if (v == 0x153) v = 0x152;                                                          /* oe */
+        else if (v == 0xff) v = 0x178;
+        else if (v == 0x131) v = 'I';                                                            /* Turkish i without dot */
+        else if ((v > 0x138 && v < 0x149) || (v > 0x178 && v < 0x17f)) v -= !(v & 1);            /* Latin Extended-A: pairs, */
+        else if (v > 0x100 && v < 0x178 && v != 0x138 && v != 0x149) v -= v & 1;                 /* here the small one is odd */
         else if ((v >= 'a' && v <= 'z') || (v >= 0xe0 && v <= 0xfe && v != 0xf7)) v -= 32;
         t[n++] = (unsigned short)(v < 32 || v == 0xa0 || v > 0xffff ? ' ' : v);
     }

@@ -89,6 +89,11 @@ static void connect() {                                /* what hud_install does 
 int main(int c, char** v) {
     FILE* f = fopen(v[1], "rb"); if (!f || fread(g_pic, 1, sizeof g_pic, f) != sizeof g_pic) return 3;
     fclose(f); g_answers = c < 3;
+    {   /* small letters of central and eastern Europe become capitals (Lithuanian reported from an F10), capitals stay */
+        static const unsigned char want[] = {1, 4, 1, 0x0c, 1, 0x18, 1, 0x16, 1, 0x2e, 1, 0x60, 1, 0x72, 1, 0x6a, 1, 0x7d, 1, 0x41, 1, 0x79, 1, 0x18, 0, 0};
+        HudQueue q; memset(&q, 0, sizeof q); hud_road(&q, 2, "\xc4\x85\xc4\x8d\xc4\x99\xc4\x97\xc4\xaf\xc5\xa1\xc5\xb3\xc5\xab\xc5\xbe\xc5\x82\xc5\xba\xc4\x98");
+        check("street_in_capitals_beyond_latin_1", q.n == 1 && q.c[0].len == 3 + sizeof want && !memcmp(q.c[0].b + 3, want, sizeof want));
+    }
     part("off.bin"); connect(); maneuver(3, 2, 90); guide(1, 400, "400", 2, 3);
     check("without_switches_silent", run(5000) == 0);
     cpl_guidance_reset(); fclose(fopen("arrows.on", "wb")); connect();
