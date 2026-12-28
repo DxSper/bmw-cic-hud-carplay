@@ -47,7 +47,11 @@ with tempfile.TemporaryDirectory() as t:
                 h = feed(VHud(packing=packing), t, "pic%s.bin" % mode); takes = mode == "0" or (mode == "16") == (packing == "rle16")
                 views = {i.tobytes() for _, i in h.pics if i.getbbox()}
                 ok = not h.errors and (len(views) == (3 if mode == "0" else 1) if takes else not h.pics)
+                ok = ok and h.signs >= 2 * (mode == "0") and (mode == "0") == bool(h.signs)
                 if h.pics and mode != "0": h.pics[0][1].save(here / ("picture-%s.bin.png" % packing))
                 feed(h, t, "gone%s.bin" % mode)
                 expect("hudview.on %s on a cluster that takes %s: %d pictures, %d refused, gone when moving" % (mode, packing, len(h.pics), h.refused), ok and not h.bmp and not h.vis.get(19) and not h.windscreen().getbbox())
+        h = feed(VHud(), t, "busy.bin"); expect("the gateway busy for a moment: %d pictures, no error %s" % (len(h.pics), h.errors[:2]), bool(h.pics) and not h.errors)
+
+        for packing in ("rle32", "rle16"): h = feed(VHud(packing=packing), t, "dark.bin"); expect("no CarPlay on the screen: %d triangles and %d test cards (%s) all the same" % (h.signs, len(h.pics), packing), h.signs > 1 and h.pics and not h.errors)
 print("FAILED" if bad else "ALL OK"); sys.exit(bool(bad))

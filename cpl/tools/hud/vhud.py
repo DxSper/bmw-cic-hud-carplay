@@ -13,7 +13,7 @@ class VHud:
     NAMES={"TopFrame3":(8,16),"Distance3":(1,17),"Unit3":(1,18),"1.JunctionView":(4,19),"2.JunctionView":(4,20)}   # kind, number
     # As photographed on an F30's windscreen (test card, 25 Dec 2026). Not seen, or below the visible part: grey here.
     INK={7:(255,255,255),8:(230,82,48),3:(227,81,34),**{c:(252,131,72) for c in (2,4,5,6,11)}}
-    def __init__(s,rate=7000,packing="rle32"): s.packing=packing; s.bmp={}; s.parts={}; s.refused=0; s.pics=[]; s.rate=rate; s.t=0.0; s.items={4:{},5:{}}; s.vis={}; s.text={}; s.col={}; s.errors=[]; s.shown=[]; s.msgs=0; s.made={}; s.bar={}; s.place={}; s.item={}
+    def __init__(s,rate=7000,packing="rle32"): s.packing=packing; s.bmp={}; s.parts={}; s.refused=0; s.pics=[]; s.signs=0; s.rate=rate; s.t=0.0; s.items={4:{},5:{}}; s.vis={}; s.text={}; s.col={}; s.errors=[]; s.shown=[]; s.msgs=0; s.made={}; s.bar={}; s.place={}; s.item={}
     def feed(s,data):
         i=0
         while i<len(data):
@@ -47,6 +47,7 @@ class VHud:
             v=struct.unpack(">%dH"%(2*n),d[4:]); p=list(zip(v[::2],v[1::2]))
             if a in s.ARROW and max(v)>s.SIZE: s.errors.append("outside"); return
             s.items.setdefault(a,{})[it]=(p,s.col.get(a))
+            s.signs+=a in s.PICTURES and bool(s.vis.get(a) and s.vis.get(s.item.get(a)) and not s.vis.get(1))   # seen there
         else: s.errors.append("function %x"%f)
     def piece(s,a,d):
         x,y,kind,i,n,one=struct.unpack(">HHBBBB",d[:8])

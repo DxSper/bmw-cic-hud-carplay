@@ -11,7 +11,7 @@
 #include "hud_arrow.h"
 struct HvCrop { int x, y, w, h; };                      /* the part of the 1280 x 480 picture */
 enum { HVB_W = 250, HVB_H = 116, HVB_FRAME = 16, HVB_AREA = 19, HVB_HANDLE = 0x7c, HVB_HEAD = 10, HVB_PIECE = 200,
-       HVB_ROOM = 24000, HVB_PER_TICK = 8 };
+       HVB_ROOM = 24000, HVB_PER_TICK = 4 };
 struct HvBitmap { unsigned px[HVB_W * HVB_H]; unsigned char out[HVB_ROOM + 16]; unsigned short h[(HVB_W + 3) * HVB_H]; unsigned char lum[HVB_W * HVB_H]; int n, wide, loss; };
 static void hvb_make(HudQueue* q, int kind, const char* name) {      /* the answer: our number (HVB_HANDLE, kind) and the area's */
     HudCmd* c = hud_cmd(q, 0x200, HVB_HANDLE << 8 | kind);

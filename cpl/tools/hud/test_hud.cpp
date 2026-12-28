@@ -14,7 +14,7 @@
 #define O_BINARY 0
 #endif
 enum { JOB_VOICE = 2 };
-static long g_longest = 0; static int g_logs = 1, g_session = 1, g_bmw = 0, g_no_pic = 0, g_sent = 0, g_most = 0, g_answers = 1, g_speed_cm_s = 0;
+static long g_longest = 0; static int g_logs = 1, g_session = 1, g_bmw = 0, g_no_pic = 0, g_sent = 0, g_most = 0, g_answers = 1, g_speed_cm_s = 0, g_not_taken = 0;
 static long T = 1000, g_speed_ms = 0; static FILE* g_out; static unsigned char g_pic[2560 * 480];
 extern "C" int test_clock(clockid_t, struct timespec* t) { t->tv_sec = T / 1000; t->tv_nsec = 0; return 0; }      /* cpl_guidance.c's */
 static unsigned char g_state[256]; static unsigned g_state_n = 0; static int g_phone = 1;      /* the phone says its state every second */
@@ -46,6 +46,7 @@ extern "C" int l1_peek(unsigned char* to, int every) {
     return 0;
 }
 static int hud_send(char*, const HudCmd* c) {
+    if (g_not_taken) { --g_not_taken; return 0; }
     unsigned char m[HUD_GATE_BYTES + HVB_PIECE]; ++g_sent;
     if (c->fkt == 0x200) {                             /* goes the normal way; the cluster's answer, or none */
         unsigned char h[12] = {0, (unsigned char)(12 + c->len), 2, 0, 1, 2, 0x82, 0, 2, 0, 6, 1};
@@ -135,12 +136,24 @@ int main(int c, char** v) {
         sprintf(n, "gone%s.bin", kind[k]); part(n); g_speed_cm_s = 500; run(6000); check("moving_takes_it_away", run(5000) == 0 && !g_hv_on);
         g_speed_cm_s = -1; check("speed_unknown_silent", run(9000) == 0); g_speed_cm_s = 0;
         part("x.bin"); g_bmw = 1; check("bmw_silent", run(5000) == 0); g_bmw = 0;
-        run(20000); g_no_pic = 1; run(20000); check("no_picture_silent", run(9000) == 0); g_no_pic = 0;
+        run(20000); g_no_pic = 1; run(20000); check(k == 2 ? "no_picture_cards_go_on" : "no_picture_silent", (run(9000) == 0) == (k < 2)); g_no_pic = 0;
         run(20000); g_session = 0; run(9000); check("session_end", run(5000) == 0 && !hud_needs_tick()); g_session = 1;
         check("not_too_much_at_once", g_most <= HV_ROOM);
         if (k < 2) { run(5000); g_hud_bad += 9; run(9000); check("refused_goes_off", run(5000) == 0 && !g_hv_mode); }
         printf("most %d\n", g_most);
     }
+    /* The gateway takes nothing for a moment: tried again, nothing is lost. For longer: off, and the next Connect is a new start. */
+    f = fopen("hudview.on", "wb"); fputs("32", f); fclose(f); connect(); g_speed_cm_s = 0; g_session = 1; part("busy.bin");
+    run(1500); g_not_taken = 5; run(30000); check("not_taken_for_a_moment_goes_on", g_hud_ok && g_hvb_seen);
+    g_speed_cm_s = 500; run(1000); g_speed_cm_s = 0; g_not_taken = 1000; run(9000); check("never_taken_goes_off", !g_hud_ok && !g_hud_q.n && g_not_taken >= 990); g_not_taken = 0;
+    connect(); part("again.bin"); run(30000); check("on_again_after_a_connect", g_hud_ok && g_hvb_seen);
+    if (g_answers) {                                   /* the numbers come after the wait, and others than those taken */
+        connect(); g_speed_cm_s = 500; run(3000); g_speed_cm_s = 0; g_hvb_frame = g_hvb_area = 0; g_answers = 0; run(30000);
+        check("without_numbers_the_usual_ones", g_hvb_to == HVB_AREA && g_hvb_seen);
+        part("late.bin"); unsigned char d[4] = {0, 4, 0, 20}; hvb_answer(d, 4); run(30000); check("late_number_is_used", g_hvb_to == 20 && g_hvb_seen && !g_hud_q.n);
+        d[3] = 19; hvb_answer(d, 4); g_answers = 1; run(30000);
+    }
+    g_no_pic = 1; f = fopen("hudview.on", "wb"); fputs("0", f); fclose(f); connect(); g_speed_cm_s = 500; run(3000); g_speed_cm_s = 0; part("dark.bin"); run(60000); g_no_pic = 0;
     /* The session ends while a picture is being made, which is only done in the next session: it is not shown there. */
     f = fopen("hudview.on", "wb"); fputs("32", f); fclose(f); connect(); g_speed_cm_s = 0; g_session = 1; run(3000); g_hold = 1;
     for (int i = 0; i < 40 && !g_late; ++i) run(250);
