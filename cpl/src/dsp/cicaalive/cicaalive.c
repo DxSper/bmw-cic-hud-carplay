@@ -128,6 +128,7 @@ static void lat_reset(void)    /* main loop, after each LAT report */
 static char g_lqb[LGQ_SZ];                /* .bss */
 static struct { volatile uint32_t w, r; int run; unsigned long lost, lost_rep; uint32_t wr_max_us, fill_max; pthread_mutex_t mu; }
     g_lq = { 0, 0, 0, 0, 0, 0, 0, PTHREAD_MUTEX_INITIALIZER };
+static const char *g_logpath;
 static void lg(const char *f, ...)
 {
     struct timespec t; va_list a; double s; char l[1600]; int n, m; uint32_t w, o, k;
@@ -141,7 +142,7 @@ static void lg(const char *f, ...)
     l[n++] = '\n';
     pthread_mutex_lock(&g_lq.mu);
     w = g_lq.w;
-    if (!g_lq.run) { if (write(fileno(g_log), l, (size_t)n) < 0) g_lq.lost++; }   /* no writer thread running: write synchronously */
+    if (!g_lq.run) { if (!cpl_log_turn(fileno(g_log), g_logpath) || !cpl_log_room(fileno(g_log)) || write(fileno(g_log), l, (size_t)n) < 0) g_lq.lost++; }   /* no writer thread running: write synchronously */
     else if (LGQ_SZ - (w - g_lq.r) < (uint32_t)n) g_lq.lost++;
     else {
         o = w & (LGQ_SZ - 1); k = LGQ_SZ - o; if (k > (uint32_t)n) k = (uint32_t)n;
@@ -237,22 +238,27 @@ static void cpu_report(uint64_t now)
 /* Log writer. Single consumer (g_lqw): the writer thread, or the main thread during shutdown. */
 static pthread_mutex_t g_lqw = PTHREAD_MUTEX_INITIALIZER;
 static volatile int g_lq_quit;
-static const char *g_logpath;
 static void lg_drain(void)
 {
     static int midline, drop;             /* the last piece ended inside a line; that line is not written */
+    static unsigned long gap;             /* bytes lost that the log does not say yet */
     pthread_mutex_lock(&g_lqw);
     while (g_log && g_lq.r != g_lq.w) {
         uint32_t r = g_lq.r, n = g_lq.w - r, o = r & (LGQ_SZ - 1); uint64_t t0; ssize_t k;
         if (n > LGQ_SZ - o) n = LGQ_SZ - o;
         if (n > 16384u) n = 16384u;
         __asm__ __volatile__("" ::: "memory");
-        n = (uint32_t)cpl_log_cut(g_lqb + o, n);
+        if (midline) {                    /* after a short write: only the end of that line, so that the turn is not put off */
+            const char *e = memchr(g_lqb + o, '\n', n);
+            if (e) n = (uint32_t)(e + 1 - (g_lqb + o));
+        } else n = (uint32_t)cpl_log_cut(g_lqb + o, n);
         if (!midline) drop = !cpl_log_turn(fileno(g_log), g_logpath) || !cpl_log_room(fileno(g_log));
+        if (!midline && !drop) cpl_log_gap(fileno(g_log), &gap);
         t0 = now_us(); k = drop ? 0 : write(fileno(g_log), g_lqb + o, n); t0 = now_us() - t0;
         if (k > 0) n = (uint32_t)k;       /* a short write: the rest at the next turn */
         else {                            /* these bytes are dropped, as fflush did; their lines count as lost */
             uint32_t i; unsigned long l = 0;
+            gap += n;
             for (i = 0; i < n; i++) l += g_lqb[o + i] == '\n';
             pthread_mutex_lock(&g_lq.mu); g_lq.lost += l; pthread_mutex_unlock(&g_lq.mu);
         }

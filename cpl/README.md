@@ -170,7 +170,7 @@ that `updateModel`, a row that is on has a `*` before its name.
 `cic-coder-carplay` keeps the head-up display's switch files it replaces in `/mnt/hbdebug/cpl/.hud-previous`, and older
 ones in `.hud-previous.preserved.<n>`. Installing this stick, or an older version of it, leaves these folders alone; it also
 never touches a launcher in a stick's `carplay/` folder. The uninstall stick removes `/mnt/hbdebug/cpl` whole, so it first
-copies them to `CPLRECOVERY/<n>/hud-previous*` on the stick; keep that stick, or copy `/mnt/hbdebug/cpl/.hud-previous*`
+copies them to `CPLRECOVERY/<n>/hud-previous*` on the stick, and leaves them in the car if that fails; keep that stick, or copy `/mnt/hbdebug/cpl/.hud-previous*`
 yourself before uninstalling. Do not unpack one project's ZIP over the other's stick: both have a `CPL/install.sh`.
 
 ## CIC messages over CarPlay

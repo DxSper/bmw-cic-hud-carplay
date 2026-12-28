@@ -100,6 +100,7 @@ int* __get_errno_ptr(void);
 #define O_APPEND 0x0008
 #define O_CREAT  0x0100
 #define O_TRUNC  0x0200
+#define O_EXCL   0x0400
 
 typedef char pointer_must_be_32_bits[sizeof(void*) == 4 ? 1 : -1];
 typedef bmw::Delegate<bool, const bmw::Parcel&, void, void, void> Handler;

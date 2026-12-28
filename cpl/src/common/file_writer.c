@@ -41,6 +41,7 @@ struct cp_fw {
     int quit;
     const char *volatile limited;  /* cp_fw_limit */
     int midline, drop;             /* writer thread: the last piece ended inside a line; that line is not written */
+    unsigned long gap;             /* writer thread: bytes lost that the log does not say yet */
     struct cp_fw_stats st;
 };
 
@@ -71,6 +72,8 @@ static void drain_locked(struct cp_fw *w)
             n = cpl_log_cut(w->buf + o, n);
             if (!w->midline)       /* 1: only this piece is lost, asked again at the next */
                 w->drop = !cpl_log_turn(w->fd, limited) || !cpl_log_room(w->fd);
+            if (!w->midline && !w->drop)
+                cpl_log_gap(w->fd, &w->gap);
             w->midline = w->buf[o + n - 1] != '\n';
             skip = w->drop;
         }
@@ -92,6 +95,7 @@ static void drain_locked(struct cp_fw *w)
             w->st.err = err;       /* from here on everything is thrown away */
         w->st.written += done;
         w->st.lost += n - done;
+        w->gap += n - done;
         w->tail += n;
     }
 }

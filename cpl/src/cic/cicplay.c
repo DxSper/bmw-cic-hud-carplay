@@ -257,9 +257,12 @@ static volatile int g_log_check;       /* at each Connect: is cicplay.log still 
 static void sink_file(const char *line)
 {
     struct iovec iov[2];
+    struct cp_fw_stats was;
+    was.err = 0;
     if (g_log_check) {
         g_log_check = 0;
         if (g_log && !cp_fw_is_file(g_log, CPL_LOGDIR "/cicplay.log")) {
+            cp_fw_get_stats(g_log, &was, 0);
             cp_fw_close(g_log);          /* reopen if the file was moved or removed between sessions, or a write failed */
             g_log = NULL;
         }
@@ -274,6 +277,12 @@ static void sink_file(const char *line)
             return;
         }
         cp_fw_limit(g_log, CPL_LOGDIR "/cicplay.log");
+        if (was.err) {
+            char t[96];
+            iov[0].iov_base = t;
+            iov[0].iov_len = (size_t)snprintf(t, sizeof(t), "(log written again: a write had failed, errno %d, %lu bytes lost)\n", was.err, was.lost);
+            cp_fw_put(g_log, iov, 1);
+        }
     }
     if (g_log_lost) {
         char t[80];

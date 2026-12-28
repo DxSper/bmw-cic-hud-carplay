@@ -13,15 +13,15 @@
 #include <unistd.h>
 
 static volatile int f_open, f_trunc, f_dup2, f_rename, f_writes;       /* how many calls fail from now on */
-static volatile int f_short, f_room = -1;                /* writes take a third; bytes until the disk is full */
+static volatile int f_slow, f_short, f_room = -1;                /* writes take a third; bytes until the disk is full */
 static int t_open(const char *p, int fl, ...)
 {
-    if ((fl & O_CREAT) && f_open > 0) { f_open--; errno = EMFILE; return -1; }
+    if ((fl & O_CREAT) && !(fl & O_EXCL) && f_open > 0) { f_open--; errno = EMFILE; return -1; }
     if ((fl & O_TRUNC) && f_trunc > 0) { f_trunc--; errno = EACCES; return -1; }
     return open(p, fl, 0644);
 }
 static int t_dup2(int a, int b) { if (f_dup2 > 0) { f_dup2--; errno = EBUSY; return -1; } return dup2(a, b); }
-static int t_rename(const char *a, const char *b) { if (f_rename > 0) { f_rename--; errno = EACCES; return -1; } return rename(a, b); }
+static int t_rename(const char *a, const char *b) { if (f_rename > 0) { f_rename--; errno = EACCES; return -1; } if (f_slow) usleep(f_slow); return rename(a, b); }
 static ssize_t t_write(int fd, const void *b, size_t n)
 {
     ssize_t k;
@@ -88,6 +88,12 @@ static int whole(const char *p)
     int first = 0, last = 0, k;
     if (!f) return 0;
     while ((k = (int)fread(b, 1, 100, f)) == 100) {
+        if (b[0] == '(') {                               /* the writer's own notice of what is missing */
+            char *e = strchr(b, '\n');
+            if (!e || !strstr(b, "bytes of log lost here)")) { first = 0; k = 0; break; }
+            fseek(f, (long)(e + 1 - b) - 100, SEEK_CUR);
+            continue;
+        }
         if (b[99] != '\n' || b[8] != ' ' || atoi(b) <= last) { first = 0; k = 0; break; }
         last = atoi(b);
         if (!first) first = last;
@@ -133,11 +139,12 @@ static void turn_case(const char *name, volatile int *fault, int times)
     *fault = 0;
     cp_fw_close(w);
 }
+static void *both(void *u) { int i; (void)u; for (i = 0; i < 20; i++) { cpl_log_line(g_p, "12 ", 3, "from two libraries"); usleep(500); } return NULL; }
 int main(int argc, char **argv)
 {
     struct cp_fw *w;
     char t[200];
-    int i, c, most, n0;
+    int i, c, most, n0, extra = 0;
     FILE *f;
     if (argc != 2) return 2;
     sprintf(g_p, "%s/f.log", argv[1]); sprintf(g_o, "%s.old", g_p);
@@ -181,11 +188,29 @@ int main(int argc, char **argv)
         printf("          | %s", t);
         c += !strcmp(t, "12 first\n") || (strstr(t, "bytes of log lost] 12 after the fault\n") && t[0] == '[') || !strcmp(t, "12 last\n") ||
              (strstr(t, "bytes of log lost] 12 end\n") && t[0] == '[');
+        if (t[0] == '[') extra += (int)(strchr(t, ']') - t) + 3;      /* the notice, and the end given to the cut line */
     }
     if (f) fclose(f);
     check("each line after a cut one begins on its own and says how much is missing", c == 4 && i == 6);
-    check("asked = written + lost, and the size is what was written", g_log_n.asked == g_log_n.written + g_log_n.lost && (long)g_log_n.written == size_of(g_p) && g_log_n.lost > 0);
+    check("asked = written + lost, and the size is what was written plus the notices", g_log_n.asked == g_log_n.written + g_log_n.lost && (long)g_log_n.written + extra == size_of(g_p) && g_log_n.lost > 0);
     check("no waiting loop: never more than two writes a line", most <= 2);
+
+    printf("two libraries fill the same log at once\n");
+    for (i = c = 0; i < 8; i++) {
+        pthread_t a, b;
+        int g = open(g_p, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        unlink(g_o);
+        ftruncate(g, CPL_LOG_MAX + 1);
+        close(g);
+        f_slow = 3000;
+        pthread_create(&a, NULL, both, NULL); pthread_create(&b, NULL, both, NULL);
+        pthread_join(a, NULL); pthread_join(b, NULL);
+        f_slow = 0;
+        c += size_of(g_o) == CPL_LOG_MAX + 1 && size_of(g_p) > 0 && size_of(g_p) < 4096;
+    }
+    printf("          %d of 8 times the full log was kept\n", c);
+    check("the full log is kept, not the short one in its place", c == 8);
+    check("no lock is left behind", access("/tmp/cpl_log.lock", F_OK) != 0);
     unlink(g_p); unlink(g_o);
     printf(g_bad ? "FAILED\n" : "ALL OK\n");
     return g_bad != 0;

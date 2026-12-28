@@ -115,6 +115,7 @@ int main(int argc, char **argv)
            last_line(at("a.log")), size_of(at("a.log.old")), first_line(at("a.log.old")), last_line(at("a.log.old")), last);
     check("the newest line is there", last_line(at("a.log")) == last);
     check("the new file begins with a whole line", first_line_whole(at("a.log")));
+    check("no line is missing between the old and the new file", first_line(at("a.log")) == last_line(at("a.log.old")) + 1);
     cp_fw_close(w);
 
     mkdir(at("b.log.old"), 0755);                            /* the old file cannot be put aside */
@@ -133,7 +134,7 @@ int main(int argc, char **argv)
     fill(w, 0.1, 1);
     unlink(at("c.log"));
     fill(w, 3, 1);
-    check("file taken away: the writer sees it, or began a new one", !cp_fw_is_file(w, at("c.log")) || size_of(at("c.log")) >= 0);
+    check("file taken away: past its limit the writer begins a new one", cp_fw_is_file(w, at("c.log")) && size_of(at("c.log")) > 0);
     cp_fw_close(w);
 
     f = open(at("p.log"), O_CREAT | O_WRONLY | O_APPEND, 0644);   /* the plugin's way: opened for each line */
