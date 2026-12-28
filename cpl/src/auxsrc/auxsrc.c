@@ -43,6 +43,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include "../common/log_cap.h"
 
 #define MAX_MAPS 2048
 #define AUXSRC_PRIO 11
@@ -602,8 +603,10 @@ int main(int argc, char **argv) {
   int rc, prc;
   unsigned long t0 = now_ms();
   struct sched_param sp;
-  if (access(CPL_LOGS_ON, 0) == 0)
+  if (access(CPL_LOGS_ON, 0) == 0) {
+    cpl_log_aside(CPL_LOGDIR "/auxsrc.log");
     g_log = fopen(CPL_LOGDIR "/auxsrc.log", "a");
+  }
   if (g_log) {
     setvbuf(g_log, g_log_buf, _IOFBF, sizeof g_log_buf);
     fprintf(g_log, "=== auxsrc %s\n", argc > 1 ? argv[1] : "?");

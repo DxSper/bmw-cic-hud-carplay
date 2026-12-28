@@ -260,7 +260,7 @@ static void sink_file(const char *line)
     if (g_log_check) {
         g_log_check = 0;
         if (g_log && !cp_fw_is_file(g_log, CPL_LOGDIR "/cicplay.log")) {
-            cp_fw_close(g_log);          /* reopen if the log file was moved or removed between sessions */
+            cp_fw_close(g_log);          /* reopen if the file was moved or removed between sessions, or a write failed */
             g_log = NULL;
         }
     }
@@ -273,6 +273,7 @@ static void sink_file(const char *line)
             close(fd);
             return;
         }
+        cp_fw_limit(g_log, CPL_LOGDIR "/cicplay.log");
     }
     if (g_log_lost) {
         char t[80];

@@ -86,6 +86,11 @@ save_logs() {
             cp "$F" "$L/${F##*/}" && echo "LOG_SAVED ${F##*/}" || echo "LOG_SAVE_FAILED ${F##*/}"
         done
     fi
+    # The switch files another installer put aside there (cic-coder-carplay's .hud-previous*) go with the folder too.
+    for F in "$CDIR"/.hud-previous*; do
+        [ -d "$F" ] || continue
+        cp -R "$F" "$L/${F##*/.}" && echo "BACKUP_SAVED ${F##*/}" || echo "BACKUP_SAVE_FAILED ${F##*/}"
+    done
     flush
 }
 

@@ -14,5 +14,11 @@ jobs:
         run: python3 cpl/tools/test_picture_modes.py
       - name: Dark mode
         run: python3 cpl/tools/test_dark_mode.py
+      - name: Size of the logs, ignition cycles
+        run: |
+          gcc -std=gnu99 -Wall -Wno-unused-function -Icpl/src/common -Icpl/src/plugin cpl/tools/test_logs.c cpl/src/common/file_writer.c -lpthread -o /tmp/test_logs
+          sudo mkdir /mnt/a /mnt/b
+          sudo mount -t tmpfs -o size=40m tmpfs /mnt/a && sudo mount -t tmpfs -o size=8m tmpfs /mnt/b
+          sudo /tmp/test_logs /mnt/a 40 && sudo /tmp/test_logs /mnt/b 8
       - name: Shell scripts parse
         run: for f in cpl/installer/*.sh; do bash -n "$f"; done

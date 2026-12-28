@@ -151,8 +151,12 @@ The tick is how the setting really is: if its file cannot be written or removed,
 were and the line under the rows says "Not saved". If auto-open cannot run, its row says why: "Auto-open (crash)",
 "(noHMI)", "(noUSB)" or "(pause)"; after a crash and while paused its tick is off. Auto-open is the
 same switch as **Auto-open** in the install menu's **Config**. Everything else is set from the stick (the install menu or
-`CPLSET/`). A stick installed later also sets these three: `autostart.off` as the stick has it, `logs.on` and
-`popups.on` only when the stick has them.
+`CPLSET/`). A stick installed later also sets these three: `autostart.off` and `logs.on` as the stick has them,
+`popups.on` only when the stick has it.
+
+Logging is off unless you ask for it: tick the row above, or put a file `logs.on` in `CPLSET/` before installing. While it
+is on, a drive with CarPlay writes about 8 MB an hour. Each log is put aside as `<name>.old` past 2 MB, in place of the
+one before (`src/common/log_cap.h`), and the two large ones pause while the disk has less than 16 MB free.
 
 The page is a plain RHMI state. Its rows are `checkbox` components: `model` is a `raBoolModel` (the tick, sent with
 `PluginApp::updateModel(unsigned, bool)`), `textModel` the text. HmiMain does not move the tick when a row is pushed, it
@@ -160,6 +164,14 @@ only shows the model. The blank line and the "Not saved" line are labels with pr
 pages, so the knob passes over them. The page's title is its hmiState's `textModel`, so it can be translated, with the English title in
 `text`. The texts and ticks come from libcicplay.so, which the Settings button loads as Connect does; should HmiMain lack
 that `updateModel`, a row that is on has a `*` before its name.
+
+## Together with another installer
+
+`cic-coder-carplay` keeps the head-up display's switch files it replaces in `/mnt/hbdebug/cpl/.hud-previous`, and older
+ones in `.hud-previous.preserved.<n>`. Installing this stick, or an older version of it, leaves these folders alone; it also
+never touches a launcher in a stick's `carplay/` folder. The uninstall stick removes `/mnt/hbdebug/cpl` whole, so it first
+copies them to `CPLRECOVERY/<n>/hud-previous*` on the stick; keep that stick, or copy `/mnt/hbdebug/cpl/.hud-previous*`
+yourself before uninstalling. Do not unpack one project's ZIP over the other's stick: both have a `CPL/install.sh`.
 
 ## CIC messages over CarPlay
 

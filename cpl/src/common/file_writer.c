@@ -4,8 +4,10 @@
 #include "file_writer.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <sched.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -13,6 +15,9 @@
 #include <sys/uio.h>
 #include <time.h>
 #include <unistd.h>
+
+#define CPL_LOG_CAP_FD
+#include "log_cap.h"
 
 #define BATCH_NS 200000000L
 #define CHUNK 16384u
@@ -34,6 +39,7 @@ struct cp_fw {
     int flush_req;
     int flush_waiters;
     int quit;
+    const char *volatile limited;  /* cp_fw_limit */
     struct cp_fw_stats st;
 };
 
@@ -50,6 +56,7 @@ static void drain_locked(struct cp_fw *w)
     for (;;) {
         size_t n = w->head - w->tail, o, done = 0;
         int err = 0, had_err = w->st.err;
+        const char *limited = w->limited;
         unsigned long long t0;
         if (!n)
             return;
@@ -59,6 +66,10 @@ static void drain_locked(struct cp_fw *w)
         if (n > CHUNK)
             n = CHUNK;
         pthread_mutex_unlock(&w->lock);
+        if (limited && !had_err) {
+            cpl_log_turn(w->fd, limited);
+            had_err = !cpl_log_room(w->fd);       /* only this piece is lost: asked again at the next */
+        }
         t0 = now_us();
         while (done < n && !had_err) {
             ssize_t k = write(w->fd, w->buf + o + done, n - done);
@@ -167,6 +178,8 @@ struct cp_fw *cp_fw_open(int fd, size_t cap, int prio)
     return w;
 }
 
+void cp_fw_limit(struct cp_fw *w, const char *path) { w->limited = path; }
+
 int cp_fw_put(struct cp_fw *w, const struct iovec *iov, int k)
 {
     size_t total = 0, at;
@@ -223,7 +236,7 @@ void cp_fw_flush(struct cp_fw *w)
 int cp_fw_is_file(struct cp_fw *w, const char *path)
 {
     struct stat a, b;
-    return w && fstat(w->fd, &a) == 0 && stat(path, &b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+    return w && !w->st.err && fstat(w->fd, &a) == 0 && stat(path, &b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino;
 }
 
 void cp_fw_close(struct cp_fw *w)

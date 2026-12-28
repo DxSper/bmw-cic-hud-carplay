@@ -24,6 +24,8 @@
 #include <sys/stat.h>
 #include "aa_ring.h"
 #include "aap_paths.h"
+#define CPL_LOG_CAP_FD
+#include "../../common/log_cap.h"
 #ifdef __QNXNTO__
 #include <sys/neutrino.h>      /* ClockId */
 #endif
@@ -235,6 +237,7 @@ static void cpu_report(uint64_t now)
 /* Log writer. Single consumer (g_lqw): the writer thread, or the main thread during shutdown. */
 static pthread_mutex_t g_lqw = PTHREAD_MUTEX_INITIALIZER;
 static volatile int g_lq_quit;
+static const char *g_logpath;
 static void lg_drain(void)
 {
     pthread_mutex_lock(&g_lqw);
@@ -243,7 +246,8 @@ static void lg_drain(void)
         if (n > LGQ_SZ - o) n = LGQ_SZ - o;
         if (n > 16384u) n = 16384u;
         __asm__ __volatile__("" ::: "memory");
-        t0 = now_us(); k = write(fileno(g_log), g_lqb + o, n); t0 = now_us() - t0;
+        cpl_log_turn(fileno(g_log), g_logpath);
+        t0 = now_us(); k = cpl_log_room(fileno(g_log)) ? write(fileno(g_log), g_lqb + o, n) : 0; t0 = now_us() - t0;
         if (t0 > g_lq.wr_max_us) g_lq.wr_max_us = (uint32_t)t0;
         g_lq.r = r + (k > 0 ? (uint32_t)k : n);   /* a failed write drops these bytes, as fflush did */
     }
@@ -1375,7 +1379,7 @@ int main(int argc, char **argv)
        rtprio=N, vflow=N, vpics=N, dbgburst=P/D. Retired (k_retired) and unknown options are logged below. */
     { int i; const char *why; for (i = 3; i < argc; i++) (void)opt_take(argv[i], 1, &why); }
     clock_gettime(CLOCK_MONOTONIC, &g_t0);
-    g_log = logp ? fopen(logp, "a") : 0;
+    g_log = logp ? fopen(logp, "a") : 0; g_logpath = logp;
     signal(SIGPIPE, SIG_IGN);
     if (g_log) g_logfd = fileno(g_log);
     { struct sigaction sa; memset(&sa, 0, sizeof sa); sa.sa_sigaction = on_fault; sa.sa_flags = SA_SIGINFO;
