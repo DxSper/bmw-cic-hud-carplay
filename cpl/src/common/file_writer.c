@@ -40,7 +40,7 @@ struct cp_fw {
     int flush_waiters;
     int quit;
     const char *volatile limited;  /* cp_fw_limit */
-    int midline;                   /* writer thread: the last write ended inside a line */
+    int midline, drop;             /* writer thread: the last piece ended inside a line; that line is not written */
     struct cp_fw_stats st;
 };
 
@@ -56,7 +56,7 @@ static void drain_locked(struct cp_fw *w)
 {
     for (;;) {
         size_t n = w->head - w->tail, o, done = 0;
-        int err = 0, had_err = w->st.err;
+        int err = 0, skip = w->st.err;
         const char *limited = w->limited;
         unsigned long long t0;
         if (!n)
@@ -67,15 +67,15 @@ static void drain_locked(struct cp_fw *w)
         if (n > CHUNK)
             n = CHUNK;
         pthread_mutex_unlock(&w->lock);
-        if (limited && !had_err) {
+        if (limited && !skip) {
             n = cpl_log_cut(w->buf + o, n);
-            if (!w->midline)
-                cpl_log_turn(w->fd, limited);
+            if (!w->midline)       /* 1: only this piece is lost, asked again at the next */
+                w->drop = !cpl_log_turn(w->fd, limited) || !cpl_log_room(w->fd);
             w->midline = w->buf[o + n - 1] != '\n';
-            had_err = !cpl_log_room(w->fd);       /* only this piece is lost: asked again at the next */
+            skip = w->drop;
         }
         t0 = now_us();
-        while (done < n && !had_err) {
+        while (done < n && !skip) {
             ssize_t k = write(w->fd, w->buf + o + done, n - done);
             if (k > 0)
                 done += (size_t)k;
@@ -90,6 +90,8 @@ static void drain_locked(struct cp_fw *w)
             w->st.write_max_us = (unsigned)t0;
         if (err)
             w->st.err = err;       /* from here on everything is thrown away */
+        w->st.written += done;
+        w->st.lost += n - done;
         w->tail += n;
     }
 }
@@ -205,6 +207,7 @@ int cp_fw_put(struct cp_fw *w, const struct iovec *iov, int k)
             at += n;
         }
         w->head = at;
+        w->st.accepted += total;
         if (w->head - w->tail > w->st.fill_max)
             w->st.fill_max = w->head - w->tail;
         if (total > 0 && (w->wait_state == WAIT_EMPTY ||
@@ -218,9 +221,10 @@ int cp_fw_put(struct cp_fw *w, const struct iovec *iov, int k)
     return rc;
 }
 
-void cp_fw_flush(struct cp_fw *w)
+int cp_fw_flush(struct cp_fw *w)
 {
     size_t until;
+    int rc;
     pthread_mutex_lock(&w->lock);
     until = w->head;
     if (w->tail < until) {
@@ -234,7 +238,9 @@ void cp_fw_flush(struct cp_fw *w)
             pthread_cond_wait(&w->drained, &w->lock);
         w->flush_waiters--;
     }
+    rc = w->st.lost || w->tail < until ? -1 : 0;
     pthread_mutex_unlock(&w->lock);
+    return rc;
 }
 
 int cp_fw_is_file(struct cp_fw *w, const char *path)

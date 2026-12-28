@@ -240,7 +240,7 @@ static volatile int g_lq_quit;
 static const char *g_logpath;
 static void lg_drain(void)
 {
-    static int midline;                   /* the last write ended inside a line */
+    static int midline, drop;             /* the last piece ended inside a line; that line is not written */
     pthread_mutex_lock(&g_lqw);
     while (g_log && g_lq.r != g_lq.w) {
         uint32_t r = g_lq.r, n = g_lq.w - r, o = r & (LGQ_SZ - 1); uint64_t t0; ssize_t k;
@@ -248,11 +248,17 @@ static void lg_drain(void)
         if (n > 16384u) n = 16384u;
         __asm__ __volatile__("" ::: "memory");
         n = (uint32_t)cpl_log_cut(g_lqb + o, n);
-        if (!midline) cpl_log_turn(fileno(g_log), g_logpath);
+        if (!midline) drop = !cpl_log_turn(fileno(g_log), g_logpath) || !cpl_log_room(fileno(g_log));
+        t0 = now_us(); k = drop ? 0 : write(fileno(g_log), g_lqb + o, n); t0 = now_us() - t0;
+        if (k > 0) n = (uint32_t)k;       /* a short write: the rest at the next turn */
+        else {                            /* these bytes are dropped, as fflush did; their lines count as lost */
+            uint32_t i; unsigned long l = 0;
+            for (i = 0; i < n; i++) l += g_lqb[o + i] == '\n';
+            pthread_mutex_lock(&g_lq.mu); g_lq.lost += l; pthread_mutex_unlock(&g_lq.mu);
+        }
         midline = g_lqb[o + n - 1] != '\n';
-        t0 = now_us(); k = cpl_log_room(fileno(g_log)) ? write(fileno(g_log), g_lqb + o, n) : 0; t0 = now_us() - t0;
         if (t0 > g_lq.wr_max_us) g_lq.wr_max_us = (uint32_t)t0;
-        g_lq.r = r + (k > 0 ? (uint32_t)k : n);   /* a failed write drops these bytes, as fflush did */
+        g_lq.r = r + n;
     }
     pthread_mutex_unlock(&g_lqw);
 }

@@ -61,21 +61,72 @@ static size_t cpl_log_cut(const char *b, size_t n)
         k--;
     return k ? k : n;
 }
-/* For a file that stays open, before a write that begins a line: past CPL_LOG_MAX fd goes on as the new file. */
-static void cpl_log_turn(int fd, const char *path)
+/* For a file that stays open, before a write that begins a line: past CPL_LOG_MAX fd goes on as the new file. 0: fd is still
+ * a full file (the new one could not be opened), do not write to it now, ask again before the next line. fd is never
+ * emptied here: after the rename it is the log that was just put aside. */
+static int cpl_log_turn(int fd, const char *path)
 {
     int f;
     if (lseek(fd, 0, 2 /* SEEK_END */) <= CPL_LOG_MAX)
-        return;
+        return 1;
     cpl_log_aside(path);
     f = open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
-    if (f < 0) {
-        ftruncate(fd, 0);
-        return;
-    }
-    if (dup2(f, fd) < 0)
-        ftruncate(fd, 0);
+    if (f < 0)
+        return 0;
+    dup2(f, fd);
     close(f);
+    return lseek(fd, 0, 2 /* SEEK_END */) <= CPL_LOG_MAX;
+}
+#endif
+
+#ifdef CPL_LOG_LINE
+/* Bytes of the lines given to cpl_log_line: asked = written + lost. Not locked: with lines from two threads at once a count
+ * can be a little off, the file is not. */
+static struct { unsigned long asked, written, lost; unsigned gap; int torn; } g_log_n;
+/* One line, head and text, into the log at path. HmiMain's threads call this, so it never waits for room: one write, and one
+ * more for the rest if the disk took only a part. What was lost since the last whole line is said in front of the next. */
+static void cpl_log_line(const char *path, const char *head, unsigned k, const char *text)
+{
+    char b[1024], d[12];
+    const char *t = " bytes of log lost] ";
+    unsigned n = 0, i, v, done = 0;
+    int f, r;
+    if (g_log_n.torn)
+        b[n++] = '\n';
+    if ((v = g_log_n.gap) != 0) {
+        i = 0;
+        do d[i++] = (char)('0' + v % 10); while ((v /= 10) != 0);
+        b[n++] = '[';
+        while (i)
+            b[n++] = d[--i];
+        while (*t)
+            b[n++] = *t++;
+    }
+    for (i = 0; i < k; i++)
+        b[n++] = head[i];
+    while (*text && n < sizeof(b) - 1)
+        b[n++] = *text++;
+    b[n++] = '\n';
+    f = open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (f >= 0 && lseek(f, 0, 2 /* SEEK_END */) > CPL_LOG_MAX) {
+        close(f);
+        cpl_log_aside(path);
+        f = open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    }
+    if (f >= 0) {
+        if (lseek(f, 0, 2 /* SEEK_END */) <= CPL_LOG_MAX) {
+            r = (int)write(f, b, n);
+            if (r > 0 && (done = (unsigned)r) < n && (r = (int)write(f, b + done, n - done)) > 0)
+                done += (unsigned)r;
+        }
+        close(f);
+    }
+    g_log_n.asked += n;
+    g_log_n.written += done;
+    g_log_n.lost += n - done;
+    g_log_n.gap = done < n ? g_log_n.gap + (n - done) : 0;
+    if (done)
+        g_log_n.torn = done < n;
 }
 #endif
 #endif

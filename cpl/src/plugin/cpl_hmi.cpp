@@ -214,23 +214,15 @@ static const char* snap(const char* src, char* buf, unsigned int cap) {
 }
 
 /* ---------------- logging: only while logs.on exists ---------------- */
+#define CPL_LOG_LINE
 #include "../common/log_cap.h"
 static volatile int g_logs = 0;
 static int clog(const char* s) {
     if (!g_logs) return 1;
-    int f = open(CPL_LOGDIR "/plugin.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
-    if (f >= 0 && lseek(f, 0, 2 /* SEEK_END */) > CPL_LOG_MAX) {
-        close(f); cpl_log_aside(CPL_LOGDIR "/plugin.log");
-        f = open(CPL_LOGDIR "/plugin.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
-    }
-    if (f < 0) return 1;
     /* monotonic ms first so display steps can be lined up with cicaalive's log,
        which counts from its spawn (logged here as "cicaalive pid") */
     char t[24]; unsigned k = put_int(t, 0, (int)mono_ms()); t[k++] = ' ';
-    if (write(f, t, k) < 0) { close(f); return 1; }
-    unsigned n = 0; while (s[n]) ++n;
-    if (write(f, s, n) >= 0) { (void)!write(f, "\n", 1); }
-    close(f);
+    cpl_log_line(CPL_LOGDIR "/plugin.log", t, k, s);
     return 1;
 }
 static void clog_val(const char* tag, int value) {

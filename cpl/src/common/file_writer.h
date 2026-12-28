@@ -19,8 +19,8 @@ void cp_fw_limit(struct cp_fw *w, const char *path);
 /* All of the k pieces or nothing. 0, or -1: no room now (counted), or a write failed (*err of
  * cp_fw_stats). Any thread. */
 int cp_fw_put(struct cp_fw *w, const struct iovec *iov, int k);
-/* Waits until everything put so far is written (or a write failed). */
-void cp_fw_flush(struct cp_fw *w);
+/* Waits until nothing put so far is waiting. 0: all of it is in the file; -1: some of it was lost (lost and err of cp_fw_stats). */
+int cp_fw_flush(struct cp_fw *w);
 /* 1 if path is the file w writes to; 0 if a write failed, or path is gone or another file (the install stick moves the logs away: what
  * is written after that goes into a file without a name). */
 int cp_fw_is_file(struct cp_fw *w, const char *path);
@@ -30,9 +30,10 @@ struct cp_fw_stats {
     unsigned long refused;         /* cp_fw_put calls without room */
     unsigned write_max_us;         /* longest write() */
     size_t fill_max;               /* most bytes waiting */
+    unsigned long accepted, written, lost;   /* bytes since cp_fw_open: put, in the file, thrown away; the rest is waiting */
     int err;                       /* errno of the write that failed, 0 = none */
 };
-/* Since the last call with reset set. */
+/* Since the last call with reset set (the bytes and err: since cp_fw_open). */
 void cp_fw_get_stats(struct cp_fw *w, struct cp_fw_stats *s, int reset);
 
 #endif

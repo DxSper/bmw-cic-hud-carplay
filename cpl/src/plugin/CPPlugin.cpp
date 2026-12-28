@@ -181,19 +181,13 @@ static int sh_touch(const char* p, int sync) {
     close(f); return 1;
 }
 
+#define CPL_LOG_LINE
 #include "../common/log_cap.h"
 static volatile int sh_logs = 0;   /* its own flag in the host test too: libcicplay's g_logs is the page's view of it */
 static int sh_clog(const char* s) {
     if (!sh_logs) return 1;
-    int f = open(CPL_LOGDIR "/plugin.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
-    if (f >= 0 && lseek(f, 0, 2 /* SEEK_END */) > CPL_LOG_MAX) {
-        close(f); cpl_log_aside(CPL_LOGDIR "/plugin.log");
-        f = open(CPL_LOGDIR "/plugin.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
-    }
-    if (f < 0) return 1;
-    char t[24]; unsigned k = sh_put_int(t, 0, (int)sh_mono_ms()); t[k++] = ' '; write(f, t, k);
-    unsigned n = 0; while (s[n]) ++n;
-    write(f, s, n); write(f, "\n", 1); close(f);
+    char t[24]; unsigned k = sh_put_int(t, 0, (int)sh_mono_ms()); t[k++] = ' ';
+    cpl_log_line(CPL_LOGDIR "/plugin.log", t, k, s);
     return 1;
 }
 static void sh_clog_val(const char* tag, int value) {
