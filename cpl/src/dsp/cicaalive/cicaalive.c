@@ -240,13 +240,16 @@ static volatile int g_lq_quit;
 static const char *g_logpath;
 static void lg_drain(void)
 {
+    static int midline;                   /* the last write ended inside a line */
     pthread_mutex_lock(&g_lqw);
     while (g_log && g_lq.r != g_lq.w) {
         uint32_t r = g_lq.r, n = g_lq.w - r, o = r & (LGQ_SZ - 1); uint64_t t0; ssize_t k;
         if (n > LGQ_SZ - o) n = LGQ_SZ - o;
         if (n > 16384u) n = 16384u;
         __asm__ __volatile__("" ::: "memory");
-        cpl_log_turn(fileno(g_log), g_logpath);
+        n = (uint32_t)cpl_log_cut(g_lqb + o, n);
+        if (!midline) cpl_log_turn(fileno(g_log), g_logpath);
+        midline = g_lqb[o + n - 1] != '\n';
         t0 = now_us(); k = cpl_log_room(fileno(g_log)) ? write(fileno(g_log), g_lqb + o, n) : 0; t0 = now_us() - t0;
         if (t0 > g_lq.wr_max_us) g_lq.wr_max_us = (uint32_t)t0;
         g_lq.r = r + (k > 0 ? (uint32_t)k : n);   /* a failed write drops these bytes, as fflush did */

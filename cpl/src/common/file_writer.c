@@ -40,6 +40,7 @@ struct cp_fw {
     int flush_waiters;
     int quit;
     const char *volatile limited;  /* cp_fw_limit */
+    int midline;                   /* writer thread: the last write ended inside a line */
     struct cp_fw_stats st;
 };
 
@@ -67,7 +68,10 @@ static void drain_locked(struct cp_fw *w)
             n = CHUNK;
         pthread_mutex_unlock(&w->lock);
         if (limited && !had_err) {
-            cpl_log_turn(w->fd, limited);
+            n = cpl_log_cut(w->buf + o, n);
+            if (!w->midline)
+                cpl_log_turn(w->fd, limited);
+            w->midline = w->buf[o + n - 1] != '\n';
             had_err = !cpl_log_room(w->fd);       /* only this piece is lost: asked again at the next */
         }
         t0 = now_us();

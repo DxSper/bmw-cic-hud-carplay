@@ -53,7 +53,15 @@ static int cpl_log_room(int fd)
     return fstatvfs(fd, &v) != 0 || !v.f_bsize ||
            (double)v.f_bavail * (double)(v.f_frsize ? v.f_frsize : v.f_bsize) >= (double)CPL_LOG_KEEP_FREE;
 }
-/* For a file that stays open, after each write: past CPL_LOG_MAX fd goes on as the new file. */
+/* How much of the n bytes at b to write in one go: up to the end of the last whole line, all of it if there is none. */
+static size_t cpl_log_cut(const char *b, size_t n)
+{
+    size_t k = n;
+    while (k && b[k - 1] != '\n')
+        k--;
+    return k ? k : n;
+}
+/* For a file that stays open, before a write that begins a line: past CPL_LOG_MAX fd goes on as the new file. */
 static void cpl_log_turn(int fd, const char *path)
 {
     int f;

@@ -33,7 +33,7 @@ static struct cp_fw *writer(const char *p)
     int fd = open(p, O_WRONLY | O_CREAT | O_APPEND, 0644);
     struct cp_fw *w = fd < 0 ? NULL : cp_fw_open(fd, 256u << 10, 0);
     if (w)
-        cp_fw_limit(w, p);
+        cp_fw_limit(w, strdup(p));       /* the writer keeps the pointer; at() reuses its own */
     return w;
 }
 /* mb megabytes of numbered lines of 100 bytes; returns the number of the last line. */
@@ -66,6 +66,14 @@ static int last_line(const char *p)
         b[0] = 0;
     close(fd);
     return atoi(b);
+}
+static int first_line(const char *p)
+{
+    char b[9] = "";
+    int fd = open(p, O_RDONLY), n = fd < 0 ? -1 : (int)read(fd, b, 8);
+    if (fd >= 0)
+        close(fd);
+    return n == 8 ? atoi(b) : -1;
 }
 static int first_line_whole(const char *p)
 {
@@ -103,6 +111,8 @@ int main(int argc, char **argv)
     }
     printf("        12 MB written: at most %ld KB on the disk, now %ld + %ld KB\n", top / 1024, size_of(at("a.log")) / 1024, size_of(at("a.log.old")) / 1024);
     check("12 MB of log: never more than two full files", top <= 2 * most);
+    printf("        a.log: %ld bytes, lines %d to %d; a.log.old: %ld bytes, lines %d to %d; wanted %d\n", size_of(at("a.log")), first_line(at("a.log")),
+           last_line(at("a.log")), size_of(at("a.log.old")), first_line(at("a.log.old")), last_line(at("a.log.old")), last);
     check("the newest line is there", last_line(at("a.log")) == last);
     check("the new file begins with a whole line", first_line_whole(at("a.log")));
     cp_fw_close(w);
